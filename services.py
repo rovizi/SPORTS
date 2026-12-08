@@ -2,7 +2,7 @@
 
 """
 services.py - API Esportes
-Foco atual: Mundial de Clubes (Palmeiras vs Toluca - 09/12/2026 às 14:00 BRT).
+Foco atual: Mundial de Clubes (Palmeiras vs Toluca - 09/12/2026 às 14:00 BRT, Estádio Jassim Bin Hamad - Doha, Catar).
 Engatilhados para 2027: Copa do Brasil, Libertadores e Copa Sul-Americana.
 """
 
@@ -64,6 +64,42 @@ def _normalizar_slug_competicao(sport: str) -> str:
     return aliases.get(chave, chave)
 
 
+def _resolver_dia_relativo(inicio_dt: datetime, agora: datetime) -> Dict[str, str]:
+    """
+    Calcula dinamicamente se a partida é hoje, amanhã ou em outra data,
+    virando de 'amanhã' para 'hoje' automaticamente quando o dia vira em São Paulo.
+    """
+    data_jogo = inicio_dt.date()
+    data_hoje = agora.date()
+    diferenca_dias = (data_jogo - data_hoje).days
+
+    if diferenca_dias == 0:
+        return {
+            "dia_relativo": "hoje",
+            "rotulo_dia": "Hoje",
+            "texto_chamada": f"Hoje às {inicio_dt.strftime('%H:%M')}",
+        }
+    if diferenca_dias == 1:
+        return {
+            "dia_relativo": "amanha",
+            "rotulo_dia": "Amanhã",
+            "texto_chamada": f"Amanhã às {inicio_dt.strftime('%H:%M')}",
+        }
+    if diferenca_dias == -1:
+        return {
+            "dia_relativo": "ontem",
+            "rotulo_dia": "Ontem",
+            "texto_chamada": f"Ontem às {inicio_dt.strftime('%H:%M')}",
+        }
+
+    data_formatada = inicio_dt.strftime("%d/%m/%Y")
+    return {
+        "dia_relativo": "outra_data",
+        "rotulo_dia": data_formatada,
+        "texto_chamada": f"{data_formatada} às {inicio_dt.strftime('%H:%M')}",
+    }
+
+
 def _resolver_estado_partida(inicio_iso: Optional[str], placar_atual: Optional[str] = "0 x 0") -> Dict[str, Any]:
     if not inicio_iso:
         return {
@@ -123,8 +159,11 @@ def _resolver_estado_partida(inicio_iso: Optional[str], placar_atual: Optional[s
 def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
     home_team = "Palmeiras"
     away_team = "Toluca"
+    local_partida = "Estádio Jassim Bin Hamad (Doha, Catar)"
+    agora = datetime.now(TZ_SAO_PAULO)
     inicio_dt = datetime.fromisoformat(INICIO_PALMEIRAS_TOLUCA).astimezone(TZ_SAO_PAULO)
     estado = _resolver_estado_partida(INICIO_PALMEIRAS_TOLUCA, "0 x 0")
+    info_dia = _resolver_dia_relativo(inicio_dt, agora)
 
     return [
         {
@@ -139,15 +178,22 @@ def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
             "away_logo": ESCUDOS_CLUBES.get(away_team, ""),
             "escudo_mandante": ESCUDOS_CLUBES.get(home_team, ""),
             "escudo_visitante": ESCUDOS_CLUBES.get(away_team, ""),
+            "local": local_partida,
+            "venue": "Estádio Jassim Bin Hamad",
+            "city": "Doha, Catar",
             "data": inicio_dt.strftime("%d/%m/%Y"),
             "horario": inicio_dt.strftime("%H:%M"),
+            "dia_relativo": info_dia["dia_relativo"],
+            "rotulo_dia": info_dia["rotulo_dia"],
+            "texto_chamada": info_dia["texto_chamada"],
+            "data_horario_formatado": f"{inicio_dt.strftime('%d/%m/%Y')} às {inicio_dt.strftime('%H:%M')}",
             "date": inicio_dt.isoformat(),
             "aba": estado["aba"],
             "status": estado["status"],
             "ao_vivo": estado["ao_vivo"],
             "exibicao_centro": estado["exibicao_centro"],
             "placar": estado["placar"],
-            "details": "Mundial de Clubes • 09/12/2026 às 14:00",
+            "details": f"Mundial de Clubes • {local_partida} • {info_dia['texto_chamada']}",
         }
     ]
 
@@ -161,7 +207,7 @@ class SportsService:
     def fetch_sport_data(sport: str) -> List[Dict[str, Any]]:
         slug = _normalizar_slug_competicao(sport)
 
-        # Foco atual: apenas Mundial de Clubes ativo para o jogo de amanhã
+        # Foco atual: apenas Mundial de Clubes ativo para o jogo de amanhã (virando para hoje à 0h)
         if slug == "mundial-de-clubes":
             return _jogos_mundial_de_clubes()
 
