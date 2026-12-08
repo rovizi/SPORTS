@@ -1,32 +1,48 @@
 # main.py
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from models import SportResponse, GameItem
 from services import SportsService
 
 app = FastAPI(
-    title="API de Esportes Reais",
-    description="API para consulta de jogos de Basquete, Golfe, Tênis e Vôlei com dados integrados.",
-    version="1.0.0"
+    title="API de Esportes - Competições de Futebol",
+    description="API para consulta de jogos do Mundial de Clubes e competições engatilhadas para 2027 (Libertadores, Copa Sul-Americana e Copa do Brasil).",
+    version="2.0.0"
 )
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+COMPETICOES_VALIDAS = [
+    "mundial-de-clubes",
+    "libertadores",
+    "copa-sul-americana",
+    "copa-do-brasil",
+]
 
 @app.get("/")
 def read_root():
     return {
         "message": "API rodando com sucesso!",
-        "endpoints_disponiveis": ["/sports/basketball", "/sports/golf", "/sports/tennis", "/sports/volleyball"]
+        "endpoints_disponiveis": [f"/sports/{comp}" for comp in COMPETICOES_VALIDAS]
     }
 
 @app.get("/sports/{sport_name}", response_model=SportResponse)
 def get_sports_data(sport_name: str):
-    valid_sports = ["basketball", "golf", "tennis", "volleyball"]
-    
-    if sport_name.lower() not in valid_sports:
+    slug = sport_name.strip().lower()
+
+    if slug not in COMPETICOES_VALIDAS:
         raise HTTPException(
-            status_code=400, 
-            detail=f"Esporte inválido. Escolha entre: {', '.join(valid_sports)}"
+            status_code=400,
+            detail=f"Competição inválida. Escolha entre: {', '.join(COMPETICOES_VALIDAS)}"
         )
-    
-    raw_games = SportsService.fetch_sport_data(sport_name)
+
+    raw_games = SportsService.fetch_sport_data(slug)
     games = [GameItem(**game) for game in raw_games]
-    
-    return SportResponse(sport=sport_name.lower(), games=games)
+
+    return SportResponse(sport=slug, games=games)
