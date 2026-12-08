@@ -1,14 +1,14 @@
-
 # -*- coding: utf-8 -*-
 
 """
 services.py - API Esportes
 Foco atual: Mundial de Clubes (Palmeiras vs Toluca - 09/12/2026 às 14:00 BRT, Estádio Jassim Bin Hamad - Doha, Catar).
-Regras de status e cor:
-- Em andamento -> verde
-- Intervalo -> amarelo
-- Encerrado / Partida finalizada -> gelo (aba encerrados, mantendo os dois escudos e os times)
-Engatilhados para 2027: Copa do Brasil, Libertadores e Copa Sul-Americana.
+Regras:
+- Permanece na aba "ao_vivo" até o encerramento (sem aba "Intervalo").
+- 1º tempo: 0' a 45' + acréscimos -> verde (#22c55e)
+- Intervalo: permanece em "ao_vivo" com destaque "Intervalo" -> amarelo (#eab308)
+- 2º tempo: 45' a 90' + acréscimos -> verde (#22c55e)
+- Encerrado: vai para "encerrados" -> gelo (#e2e8f0)
 """
 
 from datetime import datetime, timedelta
@@ -23,14 +23,15 @@ ANTECEDENCIA_AO_VIVO = timedelta(minutes=10)
 # Horário da partida: 09/12/2026 às 14:00 BRT
 INICIO_PALMEIRAS_TOLUCA = "2026-12-09T14:00:00-03:00"
 
-# Janelas estimadas a partir do início (14:00)
-DURACAO_PRIMEIRO_TEMPO = timedelta(minutes=45)
-DURACAO_INTERVALO = timedelta(minutes=15)
-DURACAO_SEGUNDO_TEMPO = timedelta(minutes=45)
-ACRESCIMOS_E_POS_JOGO = timedelta(minutes=25)
+# Tempos e acréscimos configuráveis (em minutos)
+MINUTOS_1T = 45
+ACRESCIMOS_1T = 2
+DURACAO_INTERVALO_MIN = 15
+MINUTOS_2T = 45  # Vai de 45' até 90'
+ACRESCIMOS_2T = 5
 
 # Controles manuais opcionais
-INTERVALO_MANUAL: bool = False
+INTERVALO_MANUAL: Optional[bool] = None  # True força intervalo, False força 2º tempo, None usa o relógio
 ENCERRADO_MANUAL: bool = False
 
 # Placar atual configurável
@@ -68,7 +69,6 @@ CORES_STATUS: Dict[str, Dict[str, str]] = {
     },
 }
 
-# Engatilhados para ativar nos menus em 2027 após o jogo do Mundial
 COMPETICOES_2027_ENGATILHADAS: Dict[str, Dict[str, Any]] = {
     "copa-do-brasil": {
         "nome": "Copa do Brasil",
@@ -141,12 +141,36 @@ def _resolver_dia_relativo(inicio_dt: datetime, agora: datetime) -> Dict[str, st
     }
 
 
+def _formatar_relogio_tempo(
+    minuto_base: int,
+    minuto_limite: int,
+    minutos_decorridos_no_periodo: int,
+    segundos_no_minuto: int,
+) -> str:
+    """
+    Formata o tempo de jogo.
+    Exemplos:
+    - 1º tempo: 0' até 45', depois 45+1', 45+2'
+    - 2º tempo: 45' até 90', depois 90+1', 90+3'
+    """
+    minuto_atual = minuto_base + minutos_decorridos_no_periodo
+    if minuto_atual <= minuto_limite:
+        return f"{minuto_atual:02d}:{segundos_no_minuto:02d}"
+    acrescimo = minuto_atual - minuto_limite
+    return f"{minuto_limite}+{acrescimo}' ({segundos_no_minuto:02d}s)"
+
+
 def _estado_encerrado_gelo(placar_atual: Optional[str] = "0 x 0") -> Dict[str, Any]:
     placar = placar_atual or "0 x 0"
     return {
         "aba": "encerrados",
         "status": "Encerrado",
         "estado_partida": "Partida finalizada",
+        "periodo": "encerrado",
+        "tempo_jogo": "FT",
+        "cronometro": "90'",
+        "acrescimos": 0,
+        "mensagem_topo": "Partida finalizada",
         "descricao_status": "Encerrado • Partida finalizada",
         "exibicao_centro": placar,
         "placar": placar,
@@ -159,10 +183,8 @@ def _estado_encerrado_gelo(placar_atual: Optional[str] = "0 x 0") -> Dict[str, A
 def _resolver_estado_partida(
     inicio_iso: Optional[str],
     placar_atual: Optional[str] = "0 x 0",
-    forcar_intervalo: bool = False,
-    forcar_encerrado: bool = False,
 ) -> Dict[str, Any]:
-    if forcar_encerrado:
+    if ENCERRADO_MANUAL:
         return _estado_encerrado_gelo(placar_atual)
 
     if not inicio_iso:
@@ -170,6 +192,11 @@ def _resolver_estado_partida(
             "aba": "agendados",
             "status": "Agendado",
             "estado_partida": "Agendado",
+            "periodo": "agendado",
+            "tempo_jogo": None,
+            "cronometro": None,
+            "acrescimos": 0,
+            "mensagem_topo": None,
             "descricao_status": "Agendado",
             "exibicao_centro": "vs",
             "placar": None,
@@ -186,28 +213,24 @@ def _resolver_estado_partida(
         inicio = inicio.astimezone(TZ_SAO_PAULO)
 
     janela_abertura = inicio - ANTECEDENCIA_AO_VIVO
-    fim_primeiro_tempo = inicio + DURACAO_PRIMEIRO_TEMPO
-    fim_intervalo = fim_primeiro_tempo + DURACAO_INTERVALO
-    fim_jogo = fim_intervalo + DURACAO_SEGUNDO_TEMPO + ACRESCIMOS_E_POS_JOGO
+    total_1t_com_acrescimos = MINUTOS_1T + ACRESCIMOS_1T
+    fim_1t = inicio + timedelta(minutes=total_1t_com_acrescimos)
+    fim_intervalo = fim_1t + timedelta(minutes=DURACAO_INTERVALO_MIN)
+    total_2t_com_acrescimos = MINUTOS_2T + ACRESCIMOS_2T
+    fim_jogo = fim_intervalo + timedelta(minutes=total_2t_com_acrescimos)
 
-    if forcar_intervalo:
-        return {
-            "aba": "ao_vivo",
-            "status": "Intervalo",
-            "estado_partida": "Intervalo",
-            "descricao_status": "Intervalo",
-            "exibicao_centro": placar_atual or "0 x 0",
-            "placar": placar_atual or "0 x 0",
-            "ao_vivo": True,
-            "encerrado": False,
-            **CORES_STATUS["amarelo"],
-        }
+    placar = placar_atual or "0 x 0"
 
     if agora < janela_abertura:
         return {
             "aba": "agendados",
             "status": "Agendado",
             "estado_partida": "Agendado",
+            "periodo": "agendado",
+            "tempo_jogo": None,
+            "cronometro": None,
+            "acrescimos": 0,
+            "mensagem_topo": None,
             "descricao_status": "Agendado",
             "exibicao_centro": "vs",
             "placar": None,
@@ -217,58 +240,111 @@ def _resolver_estado_partida(
         }
 
     if janela_abertura <= agora < inicio:
-        return {
-            "aba": "ao_vivo",
-            "status": "Ao vivo (Aguardando início)",
-            "estado_partida": "Em andamento",
-            "descricao_status": "Ao vivo (Aguardando início)",
-            "exibicao_centro": placar_atual or "0 x 0",
-            "placar": placar_atual or "0 x 0",
-            "ao_vivo": True,
-            "encerrado": False,
-            **CORES_STATUS["verde"],
-        }
-
-    if inicio <= agora < fim_primeiro_tempo:
+        segundos_faltando = max(0, int((inicio - agora).total_seconds()))
+        mins_faltando = segundos_faltando // 60
+        segs_faltando = segundos_faltando % 60
         return {
             "aba": "ao_vivo",
             "status": "Em andamento",
-            "estado_partida": "Em andamento",
-            "descricao_status": "Em andamento",
-            "exibicao_centro": placar_atual or "0 x 0",
-            "placar": placar_atual or "0 x 0",
+            "estado_partida": "Ao vivo (Aguardando início)",
+            "periodo": "pre_jogo",
+            "tempo_jogo": "Pré-jogo",
+            "cronometro": f"-{mins_faltando:02d}:{segs_faltando:02d}",
+            "acrescimos": 0,
+            "mensagem_topo": "Ao vivo • Começa em breve",
+            "descricao_status": "Ao vivo (Aguardando início)",
+            "exibicao_centro": placar,
+            "placar": placar,
             "ao_vivo": True,
             "encerrado": False,
             **CORES_STATUS["verde"],
         }
 
-    if fim_primeiro_tempo <= agora < fim_intervalo:
+    em_intervalo = (
+        INTERVALO_MANUAL is True
+        or (INTERVALO_MANUAL is None and fim_1t <= agora < fim_intervalo)
+    )
+
+    if em_intervalo:
         return {
             "aba": "ao_vivo",
             "status": "Intervalo",
             "estado_partida": "Intervalo",
-            "descricao_status": "Intervalo",
-            "exibicao_centro": placar_atual or "0 x 0",
-            "placar": placar_atual or "0 x 0",
+            "periodo": "intervalo",
+            "tempo_jogo": "Intervalo",
+            "cronometro": "INT",
+            "acrescimos": 0,
+            "mensagem_topo": "Intervalo",
+            "descricao_status": "Ao vivo • Intervalo",
+            "exibicao_centro": placar,
+            "placar": placar,
             "ao_vivo": True,
             "encerrado": False,
             **CORES_STATUS["amarelo"],
         }
 
-    if fim_intervalo <= agora <= fim_jogo:
+    # 1º Tempo: 0' até 45' + acréscimos
+    if agora < fim_1t and INTERVALO_MANUAL is not False:
+        decorrido = agora - inicio
+        total_segs = max(0, int(decorrido.total_seconds()))
+        mins_passados = total_segs // 60
+        segs_no_min = total_segs % 60
+        acrescimo_atual = max(0, mins_passados - MINUTOS_1T)
+        cronometro = _formatar_relogio_tempo(
+            minuto_base=0,
+            minuto_limite=MINUTOS_1T,
+            minutos_decorridos_no_periodo=mins_passados,
+            segundos_no_minuto=segs_no_min,
+        )
         return {
             "aba": "ao_vivo",
             "status": "Em andamento",
-            "estado_partida": "Em andamento",
-            "descricao_status": "Em andamento",
-            "exibicao_centro": placar_atual or "0 x 0",
-            "placar": placar_atual or "0 x 0",
+            "estado_partida": "1º Tempo",
+            "periodo": "1_tempo",
+            "tempo_jogo": "1º Tempo",
+            "cronometro": cronometro,
+            "acrescimos": acrescimo_atual,
+            "mensagem_topo": f"1º Tempo • {cronometro}",
+            "descricao_status": f"Em andamento • 1º Tempo ({cronometro})",
+            "exibicao_centro": placar,
+            "placar": placar,
             "ao_vivo": True,
             "encerrado": False,
             **CORES_STATUS["verde"],
         }
 
-    return _estado_encerrado_gelo(placar_atual)
+    # 2º Tempo: começa em 45' e vai até 90' + acréscimos
+    base_2t = fim_intervalo if agora >= fim_intervalo else agora
+    if agora <= fim_jogo:
+        decorrido_2t = max(timedelta(0), agora - base_2t)
+        total_segs_2t = int(decorrido_2t.total_seconds())
+        mins_2t = total_segs_2t // 60
+        segs_2t = total_segs_2t % 60
+        acrescimo_2t = max(0, (MINUTOS_2T + mins_2t) - 90)
+        cronometro_2t = _formatar_relogio_tempo(
+            minuto_base=MINUTOS_2T,
+            minuto_limite=90,
+            minutos_decorridos_no_periodo=mins_2t,
+            segundos_no_minuto=segs_2t,
+        )
+        return {
+            "aba": "ao_vivo",
+            "status": "Em andamento",
+            "estado_partida": "2º Tempo",
+            "periodo": "2_tempo",
+            "tempo_jogo": "2º Tempo",
+            "cronometro": cronometro_2t,
+            "acrescimos": acrescimo_2t,
+            "mensagem_topo": f"2º Tempo • {cronometro_2t}",
+            "descricao_status": f"Em andamento • 2º Tempo ({cronometro_2t})",
+            "exibicao_centro": placar,
+            "placar": placar,
+            "ao_vivo": True,
+            "encerrado": False,
+            **CORES_STATUS["verde"],
+        }
+
+    return _estado_encerrado_gelo(placar)
 
 
 def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
@@ -277,12 +353,7 @@ def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
     local_partida = "Estádio Jassim Bin Hamad (Doha, Catar)"
     agora = datetime.now(TZ_SAO_PAULO)
     inicio_dt = datetime.fromisoformat(INICIO_PALMEIRAS_TOLUCA).astimezone(TZ_SAO_PAULO)
-    estado = _resolver_estado_partida(
-        INICIO_PALMEIRAS_TOLUCA,
-        placar_atual=PLACAR_ATUAL,
-        forcar_intervalo=INTERVALO_MANUAL,
-        forcar_encerrado=ENCERRADO_MANUAL,
-    )
+    estado = _resolver_estado_partida(INICIO_PALMEIRAS_TOLUCA, placar_atual=PLACAR_ATUAL)
     info_dia = _resolver_dia_relativo(inicio_dt, agora)
 
     return [
@@ -311,6 +382,11 @@ def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
             "aba": estado["aba"],
             "status": estado["status"],
             "estado_partida": estado["estado_partida"],
+            "periodo": estado["periodo"],
+            "tempo_jogo": estado["tempo_jogo"],
+            "cronometro": estado["cronometro"],
+            "acrescimos": estado["acrescimos"],
+            "mensagem_topo": estado["mensagem_topo"],
             "descricao_status": estado["descricao_status"],
             "cor_status": estado["cor_status"],
             "cor": estado["cor"],
@@ -334,11 +410,9 @@ class SportsService:
     def fetch_sport_data(sport: str) -> List[Dict[str, Any]]:
         slug = _normalizar_slug_competicao(sport)
 
-        # Foco atual: apenas Mundial de Clubes ativo para o jogo de amanhã (virando para hoje à 0h)
         if slug == "mundial-de-clubes":
             return _jogos_mundial_de_clubes()
 
-        # Competições engatilhadas para 2027 (prontas para ativar após o jogo do Mundial)
         if slug in COMPETICOES_2027_ENGATILHADAS:
             config_comp = COMPETICOES_2027_ENGATILHADAS[slug]
             if not config_comp.get("ativo"):
@@ -380,6 +454,10 @@ class SportsService:
 
                 final_status = "Agendado"
                 estado_partida = "Agendado"
+                periodo = "agendado"
+                tempo_jogo = None
+                cronometro = None
+                mensagem_topo = None
                 descricao_status = "Agendado"
                 aba = "agendados"
                 exibicao_centro = "vs"
@@ -390,6 +468,10 @@ class SportsService:
                 if status_name in ["status_final", "final", "completed"]:
                     final_status = "Encerrado"
                     estado_partida = "Partida finalizada"
+                    periodo = "encerrado"
+                    tempo_jogo = "FT"
+                    cronometro = display_clock or "90'"
+                    mensagem_topo = "Partida finalizada"
                     descricao_status = "Encerrado • Partida finalizada"
                     aba = "encerrados"
                     ao_vivo = False
@@ -398,15 +480,23 @@ class SportsService:
                 elif "halftime" in status_name or "intermission" in status_name or "interval" in status_name:
                     final_status = "Intervalo"
                     estado_partida = "Intervalo"
-                    descricao_status = "Intervalo"
+                    periodo = "intervalo"
+                    tempo_jogo = "Intervalo"
+                    cronometro = "INT"
+                    mensagem_topo = "Intervalo"
+                    descricao_status = "Ao vivo • Intervalo"
                     aba = "ao_vivo"
                     exibicao_centro = "0 x 0"
                     ao_vivo = True
                     cor_info = CORES_STATUS["amarelo"]
                 elif status_name in ["status_in_progress", "live", "in-progress"] or status_type.get("state") == "in":
-                    final_status = f"Em andamento ({display_clock})" if display_clock else "Em andamento"
+                    final_status = "Em andamento"
                     estado_partida = "Em andamento"
-                    descricao_status = final_status
+                    periodo = "em_andamento"
+                    tempo_jogo = "Em andamento"
+                    cronometro = display_clock or "00:00"
+                    mensagem_topo = f"Em andamento • {cronometro}"
+                    descricao_status = mensagem_topo
                     aba = "ao_vivo"
                     exibicao_centro = "0 x 0"
                     ao_vivo = True
@@ -417,32 +507,34 @@ class SportsService:
                         pre_game_time = game_time - ANTECEDENCIA_AO_VIVO
 
                         if now >= pre_game_time and now < game_time:
-                            final_status = "Ao vivo (Aguardando início)"
-                            estado_partida = "Em andamento"
-                            descricao_status = final_status
+                            final_status = "Em andamento"
+                            estado_partida = "Ao vivo (Aguardando início)"
+                            periodo = "pre_jogo"
+                            tempo_jogo = "Pré-jogo"
+                            cronometro = "00:00"
+                            mensagem_topo = "Ao vivo • Aguardando início"
+                            descricao_status = mensagem_topo
                             aba = "ao_vivo"
                             exibicao_centro = "0 x 0"
                             ao_vivo = True
                             cor_info = CORES_STATUS["verde"]
                         elif now >= game_time:
+                            decorrido_segs = max(0, int((now - game_time).total_seconds()))
+                            mins_corridos = decorrido_segs // 60
+                            segs_corridos = decorrido_segs % 60
                             final_status = "Em andamento"
                             estado_partida = "Em andamento"
-                            descricao_status = final_status
+                            periodo = "em_andamento"
+                            tempo_jogo = "Em andamento"
+                            cronometro = f"{mins_corridos:02d}:{segs_corridos:02d}"
+                            mensagem_topo = f"Em andamento • {cronometro}"
+                            descricao_status = mensagem_topo
                             aba = "ao_vivo"
                             exibicao_centro = "0 x 0"
                             ao_vivo = True
                             cor_info = CORES_STATUS["verde"]
-                        else:
-                            final_status = "Agendado"
-                            estado_partida = "Agendado"
-                            descricao_status = "Agendado"
-                            aba = "agendados"
-                            exibicao_centro = "vs"
-                            cor_info = CORES_STATUS["neutro"]
                     except Exception:
                         final_status = "Agendado"
-                        estado_partida = "Agendado"
-                        descricao_status = "Agendado"
                         cor_info = CORES_STATUS["neutro"]
 
                 formatted_games.append({
@@ -457,6 +549,11 @@ class SportsService:
                     "aba": aba,
                     "status": final_status,
                     "estado_partida": estado_partida,
+                    "periodo": periodo,
+                    "tempo_jogo": tempo_jogo,
+                    "cronometro": cronometro,
+                    "acrescimos": 0,
+                    "mensagem_topo": mensagem_topo,
                     "descricao_status": descricao_status,
                     "cor_status": cor_info["cor_status"],
                     "cor": cor_info["cor"],
