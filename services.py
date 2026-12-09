@@ -49,7 +49,12 @@ INTERVALO_MANUAL: Optional[bool] = None
 ENCERRADO_MANUAL: bool = False
 
 ESCUDOS_CLUBES: Dict[str, str] = {
-    "Palmeiras": "https://postimg.cc/64CsgfyW",
+    "Palmeiras": "https://a.espncdn.com/i/teamlogos/soccer/500/2029.png",
+    "Toluca": "https://a.espncdn.com/i/teamlogos/soccer/500/212.png",
+}
+
+ESCUDOS_FALLBACK: Dict[str, str] = {
+    "Palmeiras": "https://i.postimg.cc/64CsgfyW",
     "Toluca": "https://i.postimg.cc/TwZxfKcX/images-(1).png",
 }
 
@@ -105,6 +110,27 @@ def _normalizar_slug_competicao(sport: str) -> str:
     return aliases.get(chave, chave)
 
 
+def _resolver_escudo(
+    time_nome: str,
+    logo_espn: Optional[str] = None,
+    logos_dinamicos: Optional[Dict[str, str]] = None,
+) -> str:
+    chave = (time_nome or "").strip()
+    if logos_dinamicos and chave in logos_dinamicos and logos_dinamicos[chave]:
+        return logos_dinamicos[chave]
+    if chave in ESCUDOS_CLUBES and ESCUDOS_CLUBES[chave]:
+        return ESCUDOS_CLUBES[chave]
+    if "palmeiras" in chave.lower():
+        return (logos_dinamicos or {}).get("Palmeiras") or ESCUDOS_CLUBES["Palmeiras"]
+    if "toluca" in chave.lower():
+        return (logos_dinamicos or {}).get("Toluca") or ESCUDOS_CLUBES["Toluca"]
+    if logo_espn:
+        return logo_espn
+    if chave in ESCUDOS_FALLBACK:
+        return ESCUDOS_FALLBACK[chave]
+    return ""
+
+
 def _resolver_dia_relativo(inicio_dt: datetime, agora: datetime) -> Dict[str, str]:
     diferenca_dias = (inicio_dt.date() - agora.date()).days
     if diferenca_dias == 0:
@@ -131,6 +157,7 @@ def _processar_gols(
     away_team: str,
     home_score: int,
     away_score: int,
+    logos_dinamicos: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     lista_formatada: List[Dict[str, Any]] = []
     lista_home: List[Dict[str, Any]] = []
@@ -144,6 +171,7 @@ def _processar_gols(
 
         lado = "home" if "palmeiras" in time_gol.lower() or time_gol.lower() == home_team.lower() else "away"
         time_normalizado = home_team if lado == "home" else away_team
+        escudo_gol = _resolver_escudo(time_normalizado, logos_dinamicos=logos_dinamicos)
 
         descricao_gol = f"{jogador} ({minuto})" if minuto else jogador
         item_gol = {
@@ -151,7 +179,7 @@ def _processar_gols(
             "lado": lado,
             "time": time_normalizado,
             "team": time_normalizado,
-            "escudo": ESCUDOS_CLUBES.get(time_normalizado, ""),
+            "escudo": escudo_gol,
             "jogador": jogador,
             "player": jogador,
             "minuto": minuto,
@@ -182,7 +210,7 @@ def _processar_gols(
 
 
 def _consultar_fonte_ao_vivo_palmeiras_toluca() -> Optional[Dict[str, Any]]:
-    """Consulta a fonte externa da ESPN para buscar placar, cronômetro, status e gols ao vivo."""
+    """Consulta a fonte externa da ESPN para buscar placar, cronômetro, status, escudos e gols ao vivo."""
     for url in ESPN_MUNDIAL_URLS:
         try:
             resp = requests.get(url, params={"dates": "20261209"}, timeout=6)
@@ -199,365 +227,19 @@ def _consultar_fonte_ao_vivo_palmeiras_toluca() -> Optional[Dict[str, Any]]:
                     home_score = PLACAR_FALLBACK_HOME
                     away_score = PLACAR_FALLBACK_AWAY
                     id_to_team: Dict[str, str] = {}
+                    logos_dinamicos: Dict[str, str] = {}
 
                     for c in competitors:
                         team_obj = c.get("team", {})
                         t_name = team_obj.get("displayName", "")
                         t_id = str(team_obj.get("id", ""))
                         score_raw = str(c.get("score") or "")
+                        espn_logo = team_obj.get("logo") or ""
+
                         if "palmeiras" in t_name.lower():
                             id_to_team[t_id] = "Palmeiras"
+                            if espn_logo:
+                                logos_dinamicos["Palmeiras"] = espn_logo
                             if score_raw.isdigit():
                                 home_score = int(score_raw)
                         elif "toluca" in t_name.lower():
-                            id_to_team[t_id] = "Toluca"
-                            if score_raw.isdigit():
-                                away_score = int(score_raw)
-
-                    gols_extraidos: List[Dict[str, str]] = []
-                    for detail in comp_data.get("details", []):
-                        if detail.get("scoringPlay"):
-                            t_id = str(detail.get("team", {}).get("id", ""))
-                            time_gol = id_to_team.get(t_id, "Palmeiras")
-                            athletes = detail.get("athletesInvolved", [])
-                            autor = athletes[0].get("displayName", "Gol") if athletes else "Gol"
-                            minuto = detail.get("clock", {}).get("displayValue", "")
-                            gols_extraidos.append({
-                                "time": time_gol,
-                                "jogador": autor,
-                                "minuto": minuto,
-                                "tipo": "Normal",
-                            })
-
-                    status_obj = event.get("status", {})
-                    status_type = status_obj.get("type", {})
-                    return {
-                        "fonte": "espn_live",
-                        "home_score": home_score,
-                        "away_score": away_score,
-                        "gols": gols_extraidos,
-                        "status_name": (status_type.get("name") or "").lower(),
-                        "status_state": (status_type.get("state") or "").lower(),
-                        "display_clock": status_obj.get("displayClock") or "",
-                        "period": status_obj.get("period") or 1,
-                    }
-        except Exception:
-            continue
-    return None
-
-
-def _estado_encerrado_gelo(placar: str) -> Dict[str, Any]:
-    return {
-        "aba": "encerrados",
-        "status": "Encerrado",
-        "estado_partida": "Partida finalizada",
-        "periodo": "encerrado",
-        "tempo_jogo": "FT",
-        "cronometro": "90'",
-        "acrescimos": 0,
-        "mensagem_topo": "Partida finalizada",
-        "descricao_status": "Encerrado • Partida finalizada",
-        "exibicao_centro": placar,
-        "placar": placar,
-        "ao_vivo": False,
-        "encerrado": True,
-        **CORES_STATUS["gelo"],
-    }
-
-
-def _resolver_estado_partida(
-    inicio_iso: str,
-    placar: str,
-    dados_live: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    if ENCERRADO_MANUAL:
-        return _estado_encerrado_gelo(placar)
-
-    if dados_live:
-        s_name = dados_live.get("status_name", "")
-        s_state = dados_live.get("status_state", "")
-        clock = dados_live.get("display_clock", "")
-        period_num = dados_live.get("period", 1)
-
-        if s_name in ["status_final", "final", "completed"] or s_state == "post":
-            return _estado_encerrado_gelo(placar)
-
-        if "halftime" in s_name or "intermission" in s_name or "interval" in s_name or INTERVALO_MANUAL is True:
-            return {
-                "aba": "ao_vivo",
-                "status": "Intervalo",
-                "estado_partida": "Intervalo",
-                "periodo": "intervalo",
-                "tempo_jogo": "Intervalo",
-                "cronometro": "INT",
-                "acrescimos": 0,
-                "mensagem_topo": "Intervalo",
-                "descricao_status": "Ao vivo • Intervalo",
-                "exibicao_centro": placar,
-                "placar": placar,
-                "ao_vivo": True,
-                "encerrado": False,
-                **CORES_STATUS["amarelo"],
-            }
-
-        if s_state == "in" or s_name in ["status_in_progress", "live", "in-progress"]:
-            etapa = "2º Tempo" if period_num >= 2 else "1º Tempo"
-            periodo_slug = "2_tempo" if period_num >= 2 else "1_tempo"
-            relogio = clock or ("45:00" if period_num >= 2 else "00:00")
-            return {
-                "aba": "ao_vivo",
-                "status": "Em andamento",
-                "estado_partida": etapa,
-                "periodo": periodo_slug,
-                "tempo_jogo": etapa,
-                "cronometro": relogio,
-                "acrescimos": 0,
-                "mensagem_topo": f"{etapa} • {relogio}",
-                "descricao_status": f"Em andamento • {etapa} ({relogio})",
-                "exibicao_centro": placar,
-                "placar": placar,
-                "ao_vivo": True,
-                "encerrado": False,
-                **CORES_STATUS["verde"],
-            }
-
-    agora = datetime.now(TZ_SAO_PAULO)
-    inicio = datetime.fromisoformat(inicio_iso).astimezone(TZ_SAO_PAULO)
-
-    janela_abertura = inicio - ANTECEDENCIA_AO_VIVO
-    fim_1t = inicio + timedelta(minutes=MINUTOS_1T + ACRESCIMOS_1T)
-    fim_intervalo = fim_1t + timedelta(minutes=DURACAO_INTERVALO_MIN)
-    fim_jogo = fim_intervalo + timedelta(minutes=MINUTOS_2T + ACRESCIMOS_2T)
-
-    if agora < janela_abertura:
-        return {
-            "aba": "agendados",
-            "status": "Agendado",
-            "estado_partida": "Agendado",
-            "periodo": "agendado",
-            "tempo_jogo": None,
-            "cronometro": None,
-            "acrescimos": 0,
-            "mensagem_topo": None,
-            "descricao_status": "Agendado",
-            "exibicao_centro": "vs",
-            "placar": None,
-            "ao_vivo": False,
-            "encerrado": False,
-            **CORES_STATUS["neutro"],
-        }
-
-    if INTERVALO_MANUAL is True or (INTERVALO_MANUAL is None and fim_1t <= agora < fim_intervalo):
-        return {
-            "aba": "ao_vivo",
-            "status": "Intervalo",
-            "estado_partida": "Intervalo",
-            "periodo": "intervalo",
-            "tempo_jogo": "Intervalo",
-            "cronometro": "INT",
-            "acrescimos": 0,
-            "mensagem_topo": "Intervalo",
-            "descricao_status": "Ao vivo • Intervalo",
-            "exibicao_centro": placar,
-            "placar": placar,
-            "ao_vivo": True,
-            "encerrado": False,
-            **CORES_STATUS["amarelo"],
-        }
-
-    if agora < fim_1t and INTERVALO_MANUAL is not False:
-        total_segs = max(0, int((agora - inicio).total_seconds()))
-        mins_passados = total_segs // 60
-        segs_no_min = total_segs % 60
-        acrescimo_atual = max(0, mins_passados - MINUTOS_1T)
-        cronometro = _formatar_relogio_tempo(0, MINUTOS_1T, mins_passados, segs_no_min)
-        return {
-            "aba": "ao_vivo",
-            "status": "Em andamento",
-            "estado_partida": "1º Tempo",
-            "periodo": "1_tempo",
-            "tempo_jogo": "1º Tempo",
-            "cronometro": cronometro,
-            "acrescimos": acrescimo_atual,
-            "mensagem_topo": f"1º Tempo • {cronometro}",
-            "descricao_status": f"Em andamento • 1º Tempo ({cronometro})",
-            "exibicao_centro": placar,
-            "placar": placar,
-            "ao_vivo": True,
-            "encerrado": False,
-            **CORES_STATUS["verde"],
-        }
-
-    if agora <= fim_jogo:
-        decorrido_2t = max(timedelta(0), agora - fim_intervalo)
-        total_segs_2t = int(decorrido_2t.total_seconds())
-        mins_2t = total_segs_2t // 60
-        segs_2t = total_segs_2t % 60
-        acrescimo_2t = max(0, (MINUTOS_2T + mins_2t) - 90)
-        cronometro_2t = _formatar_relogio_tempo(MINUTOS_2T, 90, mins_2t, segs_2t)
-        return {
-            "aba": "ao_vivo",
-            "status": "Em andamento",
-            "estado_partida": "2º Tempo",
-            "periodo": "2_tempo",
-            "tempo_jogo": "2º Tempo",
-            "cronometro": cronometro_2t,
-            "acrescimos": acrescimo_2t,
-            "mensagem_topo": f"2º Tempo • {cronometro_2t}",
-            "descricao_status": f"Em andamento • 2º Tempo ({cronometro_2t})",
-            "exibicao_centro": placar,
-            "placar": placar,
-            "ao_vivo": True,
-            "encerrado": False,
-            **CORES_STATUS["verde"],
-        }
-
-    return _estado_encerrado_gelo(placar)
-
-
-def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
-    agora_ts = time.time()
-    if _CACHE_MUNDIAL["data"] is not None and (agora_ts - _CACHE_MUNDIAL["timestamp"]) < CACHE_TTL_SEGUNDOS:
-        return _CACHE_MUNDIAL["data"]
-
-    home_team = "Palmeiras"
-    away_team = "Toluca"
-    local_partida = "Estádio Jassim Bin Hamad (Doha, Catar)"
-    agora = datetime.now(TZ_SAO_PAULO)
-    inicio_dt = datetime.fromisoformat(INICIO_PALMEIRAS_TOLUCA).astimezone(TZ_SAO_PAULO)
-
-    dados_live = _consultar_fonte_ao_vivo_palmeiras_toluca()
-    home_score = dados_live["home_score"] if dados_live else PLACAR_FALLBACK_HOME
-    away_score = dados_live["away_score"] if dados_live else PLACAR_FALLBACK_AWAY
-    gols_brutos = dados_live["gols"] if dados_live else []
-
-    dados_gols = _processar_gols(gols_brutos, home_team, away_team, home_score, away_score)
-    estado = _resolver_estado_partida(INICIO_PALMEIRAS_TOLUCA, placar=dados_gols["placar"], dados_live=dados_live)
-    info_dia = _resolver_dia_relativo(inicio_dt, agora)
-
-    resultado = [
-        {
-            "id": "mundial-palmeiras-toluca-2026-12-09",
-            "campeonato": "Mundial de Clubes",
-            "competicao_slug": "mundial-de-clubes",
-            "fonte_dados": dados_live["fonte"] if dados_live else "fallback_ao_vivo",
-            "atualizado_em": agora.isoformat(),
-            "intervalo_polling_segundos": 10,
-            "name": f"{away_team} vs {home_team}",
-            "match_label": f"{home_team} vs {away_team}",
-            "home_team": home_team,
-            "away_team": away_team,
-            "home_logo": ESCUDOS_CLUBES.get(home_team, ""),
-            "away_logo": ESCUDOS_CLUBES.get(away_team, ""),
-            "escudo_mandante": ESCUDOS_CLUBES.get(home_team, ""),
-            "escudo_visitante": ESCUDOS_CLUBES.get(away_team, ""),
-            "local": local_partida,
-            "venue": "Estádio Jassim Bin Hamad",
-            "city": "Doha, Catar",
-            "data": inicio_dt.strftime("%d/%m/%Y"),
-            "horario": inicio_dt.strftime("%H:%M"),
-            "dia_relativo": info_dia["dia_relativo"],
-            "rotulo_dia": info_dia["rotulo_dia"],
-            "texto_chamada": info_dia["texto_chamada"],
-            "data_horario_formatado": f"{inicio_dt.strftime('%d/%m/%Y')} às {inicio_dt.strftime('%H:%M')}",
-            "date": inicio_dt.isoformat(),
-            "aba": estado["aba"],
-            "status": estado["status"],
-            "estado_partida": estado["estado_partida"],
-            "periodo": estado["periodo"],
-            "tempo_jogo": estado["tempo_jogo"],
-            "cronometro": estado["cronometro"],
-            "acrescimos": estado["acrescimos"],
-            "mensagem_topo": estado["mensagem_topo"],
-            "descricao_status": estado["descricao_status"],
-            "cor_status": estado["cor_status"],
-            "cor": estado["cor"],
-            "badge_color": estado["badge_color"],
-            "cor_hex": estado["cor_hex"],
-            "ao_vivo": estado["ao_vivo"],
-            "encerrado": estado["encerrado"],
-            "exibicao_centro": estado["exibicao_centro"],
-            "placar": estado["placar"],
-            "home_score": dados_gols["home_score"],
-            "away_score": dados_gols["away_score"],
-            "total_gols": dados_gols["total_gols"],
-            "gols": dados_gols["gols"],
-            "goals": dados_gols["goals"],
-            "gols_mandante": dados_gols["gols_mandante"],
-            "gols_visitante": dados_gols["gols_visitante"],
-            "resumo_gols": dados_gols["resumo_gols"],
-            "details": f"Mundial de Clubes • {local_partida} • {info_dia['texto_chamada']}",
-        }
-    ]
-
-    _CACHE_MUNDIAL["timestamp"] = agora_ts
-    _CACHE_MUNDIAL["data"] = resultado
-    return resultado
-
-
-class SportsService:
-    @staticmethod
-    def listar_competicoes_engatilhadas() -> Dict[str, Any]:
-        return COMPETICOES_2027_ENGATILHADAS
-
-    @staticmethod
-    def fetch_sport_data(sport: str) -> List[Dict[str, Any]]:
-        slug = _normalizar_slug_competicao(sport)
-
-        if slug == "mundial-de-clubes":
-            return _jogos_mundial_de_clubes()
-
-        if slug in COMPETICOES_2027_ENGATILHADAS:
-            config_comp = COMPETICOES_2027_ENGATILHADAS[slug]
-            if not config_comp.get("ativo"):
-                return []
-            return list(config_comp.get("jogos", []))
-
-        url = SPORTS_ENDPOINTS.get(sport.lower())
-        if not url:
-            return []
-
-        try:
-            response = requests.get(url, timeout=8)
-            response.raise_for_status()
-            data = response.json()
-            events = data.get("events", [])
-            formatted_games: List[Dict[str, Any]] = []
-
-            for event in events:
-                competitions = event.get("competitions", [{}])
-                competition = competitions[0] if competitions else {}
-                competitors = competition.get("competitors", [])
-
-                home_team = "Mandante"
-                away_team = "Visitante"
-                home_score = 0
-                away_score = 0
-
-                for comp in competitors:
-                    score_val = int(comp.get("score") or 0) if str(comp.get("score") or "").isdigit() else 0
-                    if comp.get("homeAway") == "home":
-                        home_team = comp.get("team", {}).get("displayName", "Mandante")
-                        home_score = score_val
-                    elif comp.get("homeAway") == "away":
-                        away_team = comp.get("team", {}).get("displayName", "Visitante")
-                        away_score = score_val
-
-                dados_gols = _processar_gols([], home_team, away_team, home_score, away_score)
-                formatted_games.append({
-                    "id": str(event.get("id")),
-                    "campeonato": sport,
-                    "name": f"{away_team} vs {home_team}",
-                    "home_team": home_team,
-                    "away_team": away_team,
-                    "date": event.get("date", ""),
-                    "status": event.get("status", {}).get("type", {}).get("description", "Agendado"),
-                    "placar": dados_gols["placar"],
-                    "home_score": home_score,
-                    "away_score": away_score,
-                    "exibicao_centro": dados_gols["placar"],
-                    "details": event.get("shortName", ""),
-                })
-            return formatted_games
-        except requests.exceptions.RequestException as e:
-            return [{"id": "error", "name": f"Erro ao buscar dados: {str(e)}", "date": "", "status": "failed"}]
