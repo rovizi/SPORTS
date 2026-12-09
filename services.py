@@ -2,14 +2,11 @@
 
 """
 services.py - API Esportes
-Acompanha Palmeiras vs Mamelodi Sundowns (Mundial de Clubes - 12/12/2026 às 14:00 BRT)
-em tempo real (polling de 10s), cobrindo:
-- Agendados (com rótulo Hoje / Amanhã / data formatada e escudos atualizados)
-- Tempo regulamentar (1º e 2º tempo): placar dos 90 minutos em tempo real
-- Prorrogação (se empatar): acompanha gols e placar até o fim da prorrogação
-- Pênaltis (se empatar): exibe e acompanha o placar separado dos pênaltis
-- Encerramento final: só vai para "encerrados" (cor gelo #e2e8f0) quando tudo terminar,
-  retornando separadamente o placar dos 90 minutos e, se houver, o dos pênaltis.
+Retorna no Mundial de Clubes:
+1. Palmeiras vs Mamelodi Sundowns (12/12/2026 às 14:00 BRT) na aba "agendados"
+   (com escudos atualizados, polling de 10s, gols, 90', prorrogação, pênaltis e encerrados).
+2. Palmeiras vs Toluca (09/12/2026 às 14:00 BRT) mantido na aba "encerrados"
+   (cor gelo #e2e8f0) com o placar final da partida normal.
 """
 
 from datetime import datetime, timedelta
@@ -37,6 +34,12 @@ _CACHE_MUNDIAL: Dict[str, Any] = {"timestamp": 0.0, "data": None}
 # Próxima partida: 12/12/2026 às 14:00 BRT
 DATA_CONSULTA_ESPN = "20261212"
 INICIO_PROXIMO_JOGO = "2026-12-12T14:00:00-03:00"
+
+# Partida encerrada mantida no histórico: 09/12/2026 às 14:00 BRT
+INICIO_TOLUCA_ENCERRADO = "2026-12-09T14:00:00-03:00"
+PLACAR_FINAL_TOLUCA_HOME = 2
+PLACAR_FINAL_TOLUCA_AWAY = 1
+
 MINUTOS_1T = 45
 ACRESCIMOS_1T = 2
 DURACAO_INTERVALO_MIN = 15
@@ -688,6 +691,97 @@ def _resolver_estado_partida(
     return {**payload_placares, **_estado_encerrado_gelo(payload_placares)}
 
 
+def _montar_jogo_toluca_encerrado(agora: datetime) -> Dict[str, Any]:
+    home_team = "Palmeiras"
+    away_team = "Toluca"
+    local_partida = LOCAL_PARTIDA_PADRAO
+    inicio_dt = _para_sp(INICIO_TOLUCA_ENCERRADO)
+
+    escudo_home = _resolver_escudo(home_team)
+    escudo_away = _resolver_escudo(away_team)
+    dados_gols = _processar_gols([], home_team, away_team, PLACAR_FINAL_TOLUCA_HOME, PLACAR_FINAL_TOLUCA_AWAY)
+    payload_placares = _montar_payload_placares(
+        home_score_90=PLACAR_FINAL_TOLUCA_HOME,
+        away_score_90=PLACAR_FINAL_TOLUCA_AWAY,
+        home_score_atual=PLACAR_FINAL_TOLUCA_HOME,
+        away_score_atual=PLACAR_FINAL_TOLUCA_AWAY,
+        pen_home=None,
+        pen_away=None,
+        teve_prorrogacao=False,
+        teve_penaltis=False,
+        em_penaltis=False,
+        cobrancas_penaltis=[],
+    )
+    estado = _estado_encerrado_gelo(payload_placares)
+    info_dia = _resolver_dia_relativo(inicio_dt, agora)
+
+    return {
+        "id": "mundial-palmeiras-toluca-2026-12-09",
+        "campeonato": "Mundial de Clubes",
+        "competicao_slug": "mundial-de-clubes",
+        "fonte_dados": "historico_encerrado",
+        "atualizado_em": agora.isoformat(),
+        "intervalo_polling_segundos": 10,
+        "name": f"{away_team} vs {home_team}",
+        "match_label": f"{home_team} vs {away_team}",
+        "home_team": home_team,
+        "away_team": away_team,
+        "home_logo": escudo_home,
+        "away_logo": escudo_away,
+        "escudo_mandante": escudo_home,
+        "escudo_visitante": escudo_away,
+        "local": local_partida,
+        "venue": VENUE_PADRAO,
+        "city": CIDADE_PADRAO,
+        "data": inicio_dt.strftime("%d/%m/%Y"),
+        "horario": inicio_dt.strftime("%H:%M"),
+        "dia_relativo": info_dia["dia_relativo"],
+        "rotulo_dia": info_dia["rotulo_dia"],
+        "texto_chamada": info_dia["texto_chamada"],
+        "data_horario_formatado": f"{inicio_dt.strftime('%d/%m/%Y')} às {inicio_dt.strftime('%H:%M')}",
+        "date": inicio_dt.isoformat(),
+        "aba": estado["aba"],
+        "status": estado["status"],
+        "estado_partida": estado["estado_partida"],
+        "periodo": estado["periodo"],
+        "tempo_jogo": estado["tempo_jogo"],
+        "cronometro": estado["cronometro"],
+        "acrescimos": estado["acrescimos"],
+        "mensagem_topo": estado["mensagem_topo"],
+        "descricao_status": estado["descricao_status"],
+        "cor_status": estado["cor_status"],
+        "cor": estado["cor"],
+        "badge_color": estado["badge_color"],
+        "cor_hex": estado["cor_hex"],
+        "ao_vivo": estado["ao_vivo"],
+        "encerrado": estado["encerrado"],
+        "teve_prorrogacao": payload_placares["teve_prorrogacao"],
+        "teve_penaltis": payload_placares["teve_penaltis"],
+        "exibicao_centro": payload_placares["exibicao_centro"],
+        "placar": payload_placares["placar"],
+        "home_score": payload_placares["home_score"],
+        "away_score": payload_placares["away_score"],
+        "placar_90": payload_placares["placar_90"],
+        "placar_90_min": payload_placares["placar_90_min"],
+        "home_score_90": payload_placares["home_score_90"],
+        "away_score_90": payload_placares["away_score_90"],
+        "placar_prorrogacao": payload_placares["placar_prorrogacao"],
+        "prorrogacao_home_score": payload_placares["prorrogacao_home_score"],
+        "prorrogacao_away_score": payload_placares["prorrogacao_away_score"],
+        "placar_penaltis": payload_placares["placar_penaltis"],
+        "penaltis_home_score": payload_placares["penaltis_home_score"],
+        "penaltis_away_score": payload_placares["penaltis_away_score"],
+        "cobrancas_penaltis": payload_placares["cobrancas_penaltis"],
+        "total_gols": dados_gols["total_gols"],
+        "gols": dados_gols["gols"],
+        "goals": dados_gols["goals"],
+        "gols_mandante": dados_gols["gols_mandante"],
+        "gols_visitante": dados_gols["gols_visitante"],
+        "resumo_gols": dados_gols["resumo_gols"],
+        "details": f"Mundial de Clubes • {local_partida} • {info_dia['texto_chamada']}",
+    }
+
+
 def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
     agora_ts = time.time()
     if _CACHE_MUNDIAL["data"] is not None and (agora_ts - _CACHE_MUNDIAL["timestamp"]) < CACHE_TTL_SEGUNDOS:
@@ -728,73 +822,74 @@ def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
     )
     info_dia = _resolver_dia_relativo(inicio_dt, agora)
 
-    resultado = [
-        {
-            "id": "mundial-palmeiras-mamelodi-sundowns-2026-12-12",
-            "campeonato": "Mundial de Clubes",
-            "competicao_slug": "mundial-de-clubes",
-            "fonte_dados": dados_live["fonte"] if dados_live else "agendado_padrao",
-            "atualizado_em": agora.isoformat(),
-            "intervalo_polling_segundos": 10,
-            "name": f"{away_team} vs {home_team}",
-            "match_label": f"{home_team} vs {away_team}",
-            "home_team": home_team,
-            "away_team": away_team,
-            "home_logo": escudo_home,
-            "away_logo": escudo_away,
-            "escudo_mandante": escudo_home,
-            "escudo_visitante": escudo_away,
-            "local": local_partida,
-            "venue": VENUE_PADRAO,
-            "city": CIDADE_PADRAO,
-            "data": inicio_dt.strftime("%d/%m/%Y"),
-            "horario": inicio_dt.strftime("%H:%M"),
-            "dia_relativo": info_dia["dia_relativo"],
-            "rotulo_dia": info_dia["rotulo_dia"],
-            "texto_chamada": info_dia["texto_chamada"],
-            "data_horario_formatado": f"{inicio_dt.strftime('%d/%m/%Y')} às {inicio_dt.strftime('%H:%M')}",
-            "date": inicio_dt.isoformat(),
-            "aba": estado["aba"],
-            "status": estado["status"],
-            "estado_partida": estado["estado_partida"],
-            "periodo": estado["periodo"],
-            "tempo_jogo": estado["tempo_jogo"],
-            "cronometro": estado["cronometro"],
-            "acrescimos": estado["acrescimos"],
-            "mensagem_topo": estado["mensagem_topo"],
-            "descricao_status": estado["descricao_status"],
-            "cor_status": estado["cor_status"],
-            "cor": estado["cor"],
-            "badge_color": estado["badge_color"],
-            "cor_hex": estado["cor_hex"],
-            "ao_vivo": estado["ao_vivo"],
-            "encerrado": estado["encerrado"],
-            "teve_prorrogacao": estado["teve_prorrogacao"],
-            "teve_penaltis": estado["teve_penaltis"],
-            "exibicao_centro": estado["exibicao_centro"],
-            "placar": estado["placar"],
-            "home_score": estado["home_score"],
-            "away_score": estado["away_score"],
-            "placar_90": estado["placar_90"],
-            "placar_90_min": estado["placar_90_min"],
-            "home_score_90": estado["home_score_90"],
-            "away_score_90": estado["away_score_90"],
-            "placar_prorrogacao": estado["placar_prorrogacao"],
-            "prorrogacao_home_score": estado["prorrogacao_home_score"],
-            "prorrogacao_away_score": estado["prorrogacao_away_score"],
-            "placar_penaltis": estado["placar_penaltis"],
-            "penaltis_home_score": estado["penaltis_home_score"],
-            "penaltis_away_score": estado["penaltis_away_score"],
-            "cobrancas_penaltis": estado["cobrancas_penaltis"],
-            "total_gols": dados_gols["total_gols"],
-            "gols": dados_gols["gols"],
-            "goals": dados_gols["goals"],
-            "gols_mandante": dados_gols["gols_mandante"],
-            "gols_visitante": dados_gols["gols_visitante"],
-            "resumo_gols": dados_gols["resumo_gols"],
-            "details": f"Mundial de Clubes • {local_partida} • {info_dia['texto_chamada']}",
-        }
-    ]
+    proximo_jogo = {
+        "id": "mundial-palmeiras-mamelodi-sundowns-2026-12-12",
+        "campeonato": "Mundial de Clubes",
+        "competicao_slug": "mundial-de-clubes",
+        "fonte_dados": dados_live["fonte"] if dados_live else "agendado_padrao",
+        "atualizado_em": agora.isoformat(),
+        "intervalo_polling_segundos": 10,
+        "name": f"{away_team} vs {home_team}",
+        "match_label": f"{home_team} vs {away_team}",
+        "home_team": home_team,
+        "away_team": away_team,
+        "home_logo": escudo_home,
+        "away_logo": escudo_away,
+        "escudo_mandante": escudo_home,
+        "escudo_visitante": escudo_away,
+        "local": local_partida,
+        "venue": VENUE_PADRAO,
+        "city": CIDADE_PADRAO,
+        "data": inicio_dt.strftime("%d/%m/%Y"),
+        "horario": inicio_dt.strftime("%H:%M"),
+        "dia_relativo": info_dia["dia_relativo"],
+        "rotulo_dia": info_dia["rotulo_dia"],
+        "texto_chamada": info_dia["texto_chamada"],
+        "data_horario_formatado": f"{inicio_dt.strftime('%d/%m/%Y')} às {inicio_dt.strftime('%H:%M')}",
+        "date": inicio_dt.isoformat(),
+        "aba": estado["aba"],
+        "status": estado["status"],
+        "estado_partida": estado["estado_partida"],
+        "periodo": estado["periodo"],
+        "tempo_jogo": estado["tempo_jogo"],
+        "cronometro": estado["cronometro"],
+        "acrescimos": estado["acrescimos"],
+        "mensagem_topo": estado["mensagem_topo"],
+        "descricao_status": estado["descricao_status"],
+        "cor_status": estado["cor_status"],
+        "cor": estado["cor"],
+        "badge_color": estado["badge_color"],
+        "cor_hex": estado["cor_hex"],
+        "ao_vivo": estado["ao_vivo"],
+        "encerrado": estado["encerrado"],
+        "teve_prorrogacao": estado["teve_prorrogacao"],
+        "teve_penaltis": estado["teve_penaltis"],
+        "exibicao_centro": estado["exibicao_centro"],
+        "placar": estado["placar"],
+        "home_score": estado["home_score"],
+        "away_score": estado["away_score"],
+        "placar_90": estado["placar_90"],
+        "placar_90_min": estado["placar_90_min"],
+        "home_score_90": estado["home_score_90"],
+        "away_score_90": estado["away_score_90"],
+        "placar_prorrogacao": estado["placar_prorrogacao"],
+        "prorrogacao_home_score": estado["prorrogacao_home_score"],
+        "prorrogacao_away_score": estado["prorrogacao_away_score"],
+        "placar_penaltis": estado["placar_penaltis"],
+        "penaltis_home_score": estado["penaltis_home_score"],
+        "penaltis_away_score": estado["penaltis_away_score"],
+        "cobrancas_penaltis": estado["cobrancas_penaltis"],
+        "total_gols": dados_gols["total_gols"],
+        "gols": dados_gols["gols"],
+        "goals": dados_gols["goals"],
+        "gols_mandante": dados_gols["gols_mandante"],
+        "gols_visitante": dados_gols["gols_visitante"],
+        "resumo_gols": dados_gols["resumo_gols"],
+        "details": f"Mundial de Clubes • {local_partida} • {info_dia['texto_chamada']}",
+    }
+
+    jogo_encerrado_toluca = _montar_jogo_toluca_encerrado(agora)
+    resultado = [proximo_jogo, jogo_encerrado_toluca]
 
     _CACHE_MUNDIAL["timestamp"] = agora_ts
     _CACHE_MUNDIAL["data"] = resultado
