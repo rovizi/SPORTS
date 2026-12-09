@@ -8,23 +8,6 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict
 
 
-class GoalItem(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    ordem: Optional[int] = None
-    lado: Optional[str] = None
-    time: Optional[str] = None
-    team: Optional[str] = None
-    escudo: Optional[str] = None
-    jogador: Optional[str] = None
-    player: Optional[str] = None
-    minuto: Optional[str] = None
-    minute: Optional[str] = None
-    periodo: Optional[str] = None
-    tipo: Optional[str] = "Normal"
-    descricao: Optional[str] = None
-
-
 class GameItem(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -72,11 +55,29 @@ class GameItem(BaseModel):
 
     ao_vivo: Optional[bool] = False
     encerrado: Optional[bool] = False
-    exibicao_centro: Optional[str] = None
+    teve_prorrogacao: Optional[bool] = False
+    teve_penaltis: Optional[bool] = False
 
+    exibicao_centro: Optional[str] = None
     placar: Optional[str] = None
     home_score: Optional[int] = 0
     away_score: Optional[int] = 0
+
+    # Placares separados: 90 minutos, prorrogação e pênaltis
+    placar_90: Optional[str] = None
+    placar_90_min: Optional[str] = None
+    home_score_90: Optional[int] = 0
+    away_score_90: Optional[int] = 0
+
+    placar_prorrogacao: Optional[str] = None
+    prorrogacao_home_score: Optional[int] = None
+    prorrogacao_away_score: Optional[int] = None
+
+    placar_penaltis: Optional[str] = None
+    penaltis_home_score: Optional[int] = None
+    penaltis_away_score: Optional[int] = None
+    cobrancas_penaltis: Optional[List[Dict[str, Any]]] = []
+
     total_gols: Optional[int] = 0
     gols: Optional[List[Dict[str, Any]]] = []
     goals: Optional[List[Dict[str, Any]]] = []
