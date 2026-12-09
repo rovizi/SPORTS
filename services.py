@@ -3,7 +3,8 @@
 """
 services.py - API Esportes
 Foco atual: Mundial de Clubes (Palmeiras vs Toluca - 09/12/2026 às 14:00 BRT, Estádio Jassim Bin Hamad - Doha, Catar).
-Regras:
+Inclui:
+- Retorno de todos os gols da partida (lista geral, por time, placar automático e resumo).
 - Permanece na aba "ao_vivo" até o encerramento (sem aba "Intervalo").
 - 1º tempo: 0' a 45' + acréscimos -> verde (#22c55e)
 - Intervalo: permanece em "ao_vivo" com destaque "Intervalo" -> amarelo (#eab308)
@@ -34,8 +35,21 @@ ACRESCIMOS_2T = 5
 INTERVALO_MANUAL: Optional[bool] = None  # True força intervalo, False força 2º tempo, None usa o relógio
 ENCERRADO_MANUAL: bool = False
 
-# Placar atual configurável
-PLACAR_ATUAL: str = "0 x 0"
+# ==============================================================================
+# LISTA DE GOLS DA PARTIDA (PALMEIRAS X TOLUCA)
+# Basta adicionar cada gol aqui conforme acontecer no jogo.
+# Exemplo de item:
+# {
+#     "time": "Palmeiras",        # "Palmeiras" ou "Toluca"
+#     "jogador": "Estêvão",
+#     "minuto": "18'",
+#     "periodo": "1º Tempo",      # "1º Tempo", "2º Tempo" ou "Prorrogação"
+#     "tipo": "Normal",           # "Normal", "Pênalti", "Falta", "Gol contra"
+# },
+# ==============================================================================
+GOLS_PALMEIRAS_TOLUCA: List[Dict[str, str]] = [
+    # Adicione os gols aqui conforme saírem na partida
+]
 
 ESCUDOS_CLUBES: Dict[str, str] = {
     "Palmeiras": "https://postimg.cc/64CsgfyW",
@@ -109,6 +123,78 @@ def _normalizar_slug_competicao(sport: str) -> str:
     return aliases.get(chave, chave)
 
 
+def _processar_gols_partida(
+    gols_brutos: List[Dict[str, str]],
+    home_team: str,
+    away_team: str,
+) -> Dict[str, Any]:
+    gols_home = 0
+    gols_away = 0
+    lista_formatada: List[Dict[str, Any]] = []
+    lista_home: List[Dict[str, Any]] = []
+    lista_away: List[Dict[str, Any]] = []
+
+    for indice, gol in enumerate(gols_brutos, start=1):
+        time_gol = (gol.get("time") or gol.get("team") or "").strip()
+        jogador = (gol.get("jogador") or gol.get("player") or "Gol").strip()
+        minuto = str(gol.get("minuto") or gol.get("minute") or "").strip()
+        periodo = (gol.get("periodo") or "").strip()
+        tipo = (gol.get("tipo") or "Normal").strip()
+
+        lado = "home"
+        if time_gol.lower() == home_team.lower():
+            gols_home += 1
+            lado = "home"
+            time_normalizado = home_team
+        elif time_gol.lower() == away_team.lower():
+            gols_away += 1
+            lado = "away"
+            time_normalizado = away_team
+        else:
+            time_normalizado = time_gol
+
+        placar_momento = f"{gols_home} x {gols_away}"
+        descricao_gol = f"{jogador} ({minuto})" if minuto else jogador
+        if tipo and tipo.lower() != "normal":
+            descricao_gol = f"{descricao_gol} [{tipo}]"
+
+        item_gol = {
+            "ordem": indice,
+            "lado": lado,
+            "time": time_normalizado,
+            "team": time_normalizado,
+            "escudo": ESCUDOS_CLUBES.get(time_normalizado, ""),
+            "jogador": jogador,
+            "player": jogador,
+            "minuto": minuto,
+            "minute": minuto,
+            "periodo": periodo,
+            "tipo": tipo,
+            "placar_momento": placar_momento,
+            "descricao": f"{time_normalizado}: {descricao_gol}",
+        }
+        lista_formatada.append(item_gol)
+        if lado == "home":
+            lista_home.append(item_gol)
+        else:
+            lista_away.append(item_gol)
+
+    placar_final = f"{gols_home} x {gols_away}"
+    resumo_gols = " • ".join(item["descricao"] for item in lista_formatada) if lista_formatada else "Sem gols"
+
+    return {
+        "placar": placar_final,
+        "home_score": gols_home,
+        "away_score": gols_away,
+        "total_gols": len(lista_formatada),
+        "gols": lista_formatada,
+        "goals": lista_formatada,
+        "gols_mandante": lista_home,
+        "gols_visitante": lista_away,
+        "resumo_gols": resumo_gols,
+    }
+
+
 def _resolver_dia_relativo(inicio_dt: datetime, agora: datetime) -> Dict[str, str]:
     data_jogo = inicio_dt.date()
     data_hoje = agora.date()
@@ -147,12 +233,6 @@ def _formatar_relogio_tempo(
     minutos_decorridos_no_periodo: int,
     segundos_no_minuto: int,
 ) -> str:
-    """
-    Formata o tempo de jogo.
-    Exemplos:
-    - 1º tempo: 0' até 45', depois 45+1', 45+2'
-    - 2º tempo: 45' até 90', depois 90+1', 90+3'
-    """
     minuto_atual = minuto_base + minutos_decorridos_no_periodo
     if minuto_atual <= minuto_limite:
         return f"{minuto_atual:02d}:{segundos_no_minuto:02d}"
@@ -283,7 +363,6 @@ def _resolver_estado_partida(
             **CORES_STATUS["amarelo"],
         }
 
-    # 1º Tempo: 0' até 45' + acréscimos
     if agora < fim_1t and INTERVALO_MANUAL is not False:
         decorrido = agora - inicio
         total_segs = max(0, int(decorrido.total_seconds()))
@@ -313,7 +392,6 @@ def _resolver_estado_partida(
             **CORES_STATUS["verde"],
         }
 
-    # 2º Tempo: começa em 45' e vai até 90' + acréscimos
     base_2t = fim_intervalo if agora >= fim_intervalo else agora
     if agora <= fim_jogo:
         decorrido_2t = max(timedelta(0), agora - base_2t)
@@ -353,7 +431,9 @@ def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
     local_partida = "Estádio Jassim Bin Hamad (Doha, Catar)"
     agora = datetime.now(TZ_SAO_PAULO)
     inicio_dt = datetime.fromisoformat(INICIO_PALMEIRAS_TOLUCA).astimezone(TZ_SAO_PAULO)
-    estado = _resolver_estado_partida(INICIO_PALMEIRAS_TOLUCA, placar_atual=PLACAR_ATUAL)
+
+    dados_gols = _processar_gols_partida(GOLS_PALMEIRAS_TOLUCA, home_team, away_team)
+    estado = _resolver_estado_partida(INICIO_PALMEIRAS_TOLUCA, placar_atual=dados_gols["placar"])
     info_dia = _resolver_dia_relativo(inicio_dt, agora)
 
     return [
@@ -396,6 +476,14 @@ def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
             "encerrado": estado["encerrado"],
             "exibicao_centro": estado["exibicao_centro"],
             "placar": estado["placar"],
+            "home_score": dados_gols["home_score"],
+            "away_score": dados_gols["away_score"],
+            "total_gols": dados_gols["total_gols"],
+            "gols": dados_gols["gols"],
+            "goals": dados_gols["goals"],
+            "gols_mandante": dados_gols["gols_mandante"],
+            "gols_visitante": dados_gols["gols_visitante"],
+            "resumo_gols": dados_gols["resumo_gols"],
             "details": f"Mundial de Clubes • {local_partida} • {info_dia['texto_chamada']}",
         }
     ]
@@ -439,11 +527,42 @@ class SportsService:
 
                 home_team = "Mandante"
                 away_team = "Visitante"
+                home_score = 0
+                away_score = 0
+
                 for comp in competitors:
+                    score_val = int(comp.get("score") or 0) if str(comp.get("score") or "").isdigit() else 0
                     if comp.get("homeAway") == "home":
                         home_team = comp.get("team", {}).get("displayName", "Mandante")
+                        home_score = score_val
                     elif comp.get("homeAway") == "away":
                         away_team = comp.get("team", {}).get("displayName", "Visitante")
+                        away_score = score_val
+
+                # Extrai gols dos detalhes da partida externa, quando disponíveis
+                gols_externos: List[Dict[str, str]] = []
+                for detalhe in competition.get("details", []):
+                    if detalhe.get("scoringPlay"):
+                        team_id = detalhe.get("team", {}).get("id")
+                        time_nome = home_team
+                        for comp in competitors:
+                            if comp.get("team", {}).get("id") == team_id:
+                                time_nome = comp.get("team", {}).get("displayName", home_team)
+                        atletas = detalhe.get("athletesInvolved", [])
+                        jogador_nome = atletas[0].get("displayName", "Gol") if atletas else "Gol"
+                        minuto_str = detalhe.get("clock", {}).get("displayValue", "")
+                        gols_externos.append({
+                            "time": time_nome,
+                            "jogador": jogador_nome,
+                            "minuto": minuto_str,
+                            "tipo": "Normal",
+                        })
+
+                dados_gols = _processar_gols_partida(gols_externos, home_team, away_team)
+                if not gols_externos and (home_score or away_score):
+                    dados_gols["home_score"] = home_score
+                    dados_gols["away_score"] = away_score
+                    dados_gols["placar"] = f"{home_score} x {away_score}"
 
                 match_name = f"{away_team} vs {home_team}"
                 status_obj = event.get("status", {})
@@ -474,6 +593,7 @@ class SportsService:
                     mensagem_topo = "Partida finalizada"
                     descricao_status = "Encerrado • Partida finalizada"
                     aba = "encerrados"
+                    exibicao_centro = dados_gols["placar"]
                     ao_vivo = False
                     encerrado = True
                     cor_info = CORES_STATUS["gelo"]
@@ -486,7 +606,7 @@ class SportsService:
                     mensagem_topo = "Intervalo"
                     descricao_status = "Ao vivo • Intervalo"
                     aba = "ao_vivo"
-                    exibicao_centro = "0 x 0"
+                    exibicao_centro = dados_gols["placar"]
                     ao_vivo = True
                     cor_info = CORES_STATUS["amarelo"]
                 elif status_name in ["status_in_progress", "live", "in-progress"] or status_type.get("state") == "in":
@@ -498,7 +618,7 @@ class SportsService:
                     mensagem_topo = f"Em andamento • {cronometro}"
                     descricao_status = mensagem_topo
                     aba = "ao_vivo"
-                    exibicao_centro = "0 x 0"
+                    exibicao_centro = dados_gols["placar"]
                     ao_vivo = True
                     cor_info = CORES_STATUS["verde"]
                 elif date_str:
@@ -515,7 +635,7 @@ class SportsService:
                             mensagem_topo = "Ao vivo • Aguardando início"
                             descricao_status = mensagem_topo
                             aba = "ao_vivo"
-                            exibicao_centro = "0 x 0"
+                            exibicao_centro = dados_gols["placar"]
                             ao_vivo = True
                             cor_info = CORES_STATUS["verde"]
                         elif now >= game_time:
@@ -530,7 +650,7 @@ class SportsService:
                             mensagem_topo = f"Em andamento • {cronometro}"
                             descricao_status = mensagem_topo
                             aba = "ao_vivo"
-                            exibicao_centro = "0 x 0"
+                            exibicao_centro = dados_gols["placar"]
                             ao_vivo = True
                             cor_info = CORES_STATUS["verde"]
                     except Exception:
@@ -562,6 +682,15 @@ class SportsService:
                     "ao_vivo": ao_vivo,
                     "encerrado": encerrado,
                     "exibicao_centro": exibicao_centro,
+                    "placar": dados_gols["placar"],
+                    "home_score": dados_gols["home_score"],
+                    "away_score": dados_gols["away_score"],
+                    "total_gols": dados_gols["total_gols"],
+                    "gols": dados_gols["gols"],
+                    "goals": dados_gols["goals"],
+                    "gols_mandante": dados_gols["gols_mandante"],
+                    "gols_visitante": dados_gols["gols_visitante"],
+                    "resumo_gols": dados_gols["resumo_gols"],
                     "details": event.get("shortName", ""),
                 })
 
