@@ -4,6 +4,13 @@
 services.py - API Esportes
 Consulta fonte de dados em tempo real (ESPN Scoreboard) para o Mundial de Clubes
 (Palmeiras vs Toluca - 09/12/2026 às 14:00 BRT, Estádio Jassim Bin Hamad - Doha, Catar).
+Regras:
+- Atualiza em tempo real (cache curto de 8s para suportar consultas a cada 10s).
+- Permanece na aba "ao_vivo" até o encerramento (sem aba "Intervalo").
+- 1º tempo: 0' a 45' + acréscimos -> verde (#22c55e)
+- Intervalo: permanece em "ao_vivo" com destaque "Intervalo" -> amarelo (#eab308)
+- 2º tempo: 45' a 90' + acréscimos -> verde (#22c55e)
+- Encerrado: vai para "encerrados" -> gelo (#e2e8f0)
 """
 
 from datetime import datetime, timedelta
@@ -16,17 +23,17 @@ from config import SPORTS_ENDPOINTS
 TZ_SAO_PAULO = ZoneInfo("America/Sao_Paulo")
 ANTECEDENCIA_AO_VIVO = timedelta(minutes=10)
 
-# Fonte de dados ao vivo (ESPN FIFA Club World Cup + fallback geral)
+# Fontes públicas em tempo real da ESPN
 ESPN_MUNDIAL_URLS = [
     "https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.cwc/scoreboard",
     "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard",
 ]
 
-# Cache curto de 8 segundos para suportar polling do front-end a cada 10 segundos sem rate-limit
+# Cache curto de 8 segundos para suportar polling do front-end a cada 10 segundos
 CACHE_TTL_SEGUNDOS = 8
 _CACHE_MUNDIAL: Dict[str, Any] = {"timestamp": 0.0, "data": None}
 
-# Dados base da partida Palmeiras x Toluca
+# Horário da partida: 09/12/2026 às 14:00 BRT
 INICIO_PALMEIRAS_TOLUCA = "2026-12-09T14:00:00-03:00"
 MINUTOS_1T = 45
 ACRESCIMOS_1T = 2
@@ -118,7 +125,13 @@ def _formatar_relogio_tempo(minuto_base: int, minuto_limite: int, mins_decorrido
     return f"{minuto_limite}+{acrescimo}' ({segs:02d}s)"
 
 
-def _processar_gols(gols_brutos: List[Dict[str, str]], home_team: str, away_team: str, home_score: int, away_score: int) -> Dict[str, Any]:
+def _processar_gols(
+    gols_brutos: List[Dict[str, str]],
+    home_team: str,
+    away_team: str,
+    home_score: int,
+    away_score: int,
+) -> Dict[str, Any]:
     lista_formatada: List[Dict[str, Any]] = []
     lista_home: List[Dict[str, Any]] = []
     lista_away: List[Dict[str, Any]] = []
@@ -252,11 +265,14 @@ def _estado_encerrado_gelo(placar: str) -> Dict[str, Any]:
     }
 
 
-def _resolver_estado_partida(inicio_iso: str, placar: str, dados_live: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _resolver_estado_partida(
+    inicio_iso: str,
+    placar: str,
+    dados_live: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     if ENCERRADO_MANUAL:
         return _estado_encerrado_gelo(placar)
 
-    # Se a fonte ao vivo trouxe status oficial
     if dados_live:
         s_name = dados_live.get("status_name", "")
         s_state = dados_live.get("status_state", "")
@@ -305,7 +321,6 @@ def _resolver_estado_partida(inicio_iso: str, placar: str, dados_live: Optional[
                 **CORES_STATUS["verde"],
             }
 
-    # Fallback calculado pelo relógio oficial de Brasília (14:00 BRT)
     agora = datetime.now(TZ_SAO_PAULO)
     inicio = datetime.fromisoformat(inicio_iso).astimezone(TZ_SAO_PAULO)
 
