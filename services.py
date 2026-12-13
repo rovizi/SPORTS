@@ -1,10 +1,9 @@
-
 # -*- coding: utf-8 -*-
 
 """
 services.py - API Esportes
 Retorna no Mundial de Clubes:
-1. Palmeiras vs Mamelodi Sundowns (12/12/2026 às 14:00 BRT) na aba "agendados"
+1. PSG vs Mamelodi Sundowns (16/12/2026 às 08:00 BRT) na aba "agendados"
    (com escudos atualizados, polling de 10s, gols, 90', prorrogação, pênaltis e encerrados).
 2. Palmeiras vs Toluca (09/12/2026 às 14:00 BRT) mantido na aba "encerrados"
    (cor gelo #e2e8f0) com o escudo do Toluca atualizado e o placar final da partida normal.
@@ -32,9 +31,9 @@ ESPN_MUNDIAL_URLS = [
 CACHE_TTL_SEGUNDOS = 8
 _CACHE_MUNDIAL: Dict[str, Any] = {"timestamp": 0.0, "data": None}
 
-# Próxima partida: 12/12/2026 às 14:00 BRT
-DATA_CONSULTA_ESPN = "20261212"
-INICIO_PROXIMO_JOGO = "2026-12-12T14:00:00-03:00"
+# Próxima partida: 16/12/2026 às 08:00 BRT
+DATA_CONSULTA_ESPN = "20261216"
+INICIO_PROXIMO_JOGO = "2026-12-16T08:00:00-03:00"
 
 # Partida encerrada mantida no histórico: 09/12/2026 às 14:00 BRT
 INICIO_TOLUCA_ENCERRADO = "2026-12-09T14:00:00-03:00"
@@ -56,23 +55,25 @@ PRORROGACAO_MANUAL: Optional[bool] = None
 PENALTIS_MANUAL: Optional[bool] = None
 ENCERRADO_MANUAL: bool = False
 
-HOME_TEAM_PADRAO = "Palmeiras"
+HOME_TEAM_PADRAO = "PSG"
 AWAY_TEAM_PADRAO = "Mamelodi Sundowns"
-LOCAL_PARTIDA_PADRAO = "Estádio Jassim Bin Hamad (Doha, Catar)"
-VENUE_PADRAO = "Estádio Jassim Bin Hamad"
-CIDADE_PADRAO = "Doha, Catar"
+VENUE_PADRAO = "Estádio Ahmad Bin Ali"
+CIDADE_PADRAO = "Al Rayyan, Catar"
+LOCAL_PARTIDA_PADRAO = f"{VENUE_PADRAO} ({CIDADE_PADRAO})"
 
 ESCUDO_TOLUCA_OFICIAL = "https://i.postimg.cc/0NbP5Jrd/images-(1).png"
 
 ESCUDOS_CLUBES: Dict[str, str] = {
+    "PSG": "https://i.postimg.cc/TPDSYYZR/67f8efbcea0016842bd6a259cc678a9c.png",
     "Palmeiras": "https://i.postimg.cc/DyV5yVpG/593-5932129-se-palmeiras-hd-logo-png-escudo-png-palmeiras-(1).png",
-    "Mamelodi Sundowns": "https://i.postimg.cc/4xkvZzdQ/b6248c14-6029-41e6-ad95-d6ed0d8f9186.png",
+    "Mamelodi Sundowns": "https://i.postimg.cc/tJjHHVTL/b6248c14-6029-41e6-ad95-d6ed0d8f9186.png",
     "Toluca": ESCUDO_TOLUCA_OFICIAL,
 }
 
 ESCUDOS_FALLBACK: Dict[str, str] = {
+    "PSG": "https://i.postimg.cc/TPDSYYZR/67f8efbcea0016842bd6a259cc678a9c.png",
     "Palmeiras": "https://i.postimg.cc/DyV5yVpG/593-5932129-se-palmeiras-hd-logo-png-escudo-png-palmeiras-(1).png",
-    "Mamelodi Sundowns": "https://i.postimg.cc/4xkvZzdQ/b6248c14-6029-41e6-ad95-d6ed0d8f9186.png",
+    "Mamelodi Sundowns": "https://i.postimg.cc/tJjHHVTL/b6248c14-6029-41e6-ad95-d6ed0d8f9186.png",
     "Toluca": ESCUDO_TOLUCA_OFICIAL,
 }
 
@@ -147,6 +148,8 @@ def _resolver_escudo(
         return logos_dinamicos[chave]
     if chave in ESCUDOS_CLUBES and ESCUDOS_CLUBES[chave]:
         return ESCUDOS_CLUBES[chave]
+    if "psg" in chave.lower() or "paris" in chave.lower():
+        return (logos_dinamicos or {}).get("PSG") or ESCUDOS_CLUBES["PSG"]
     if "palmeiras" in chave.lower():
         return (logos_dinamicos or {}).get("Palmeiras") or ESCUDOS_CLUBES["Palmeiras"]
     if "mamelodi" in chave.lower() or "sundowns" in chave.lower():
@@ -196,7 +199,11 @@ def _processar_gols(
         minuto = str(gol.get("minuto") or "").strip()
         tipo = (gol.get("tipo") or "Normal").strip()
 
-        lado = "home" if "palmeiras" in time_gol.lower() or time_gol.lower() == home_team.lower() else "away"
+        lado = (
+            "home"
+            if ("psg" in time_gol.lower() or "paris" in time_gol.lower() or time_gol.lower() == home_team.lower())
+            else "away"
+        )
         time_normalizado = home_team if lado == "home" else away_team
         escudo_gol = _resolver_escudo(time_normalizado, logos_dinamicos=logos_dinamicos)
 
@@ -249,7 +256,9 @@ def _consultar_fonte_ao_vivo_proximo_jogo() -> Optional[Dict[str, Any]]:
                 if not isinstance(event, dict):
                     continue
                 nome_evento = (event.get("name") or "").lower()
-                if "palmeiras" in nome_evento and ("mamelodi" in nome_evento or "sundowns" in nome_evento):
+                if ("psg" in nome_evento or "paris" in nome_evento) and (
+                    "mamelodi" in nome_evento or "sundowns" in nome_evento
+                ):
                     competitions = event.get("competitions") or [{}]
                     comp_data = competitions[0] if competitions and isinstance(competitions[0], dict) else {}
                     competitors = comp_data.get("competitors") or []
@@ -290,7 +299,7 @@ def _consultar_fonte_ao_vivo_proximo_jogo() -> Optional[Dict[str, Any]]:
                                     if idx_ls < 2:
                                         soma_90 += int(float(val_ls))
 
-                        if "palmeiras" in t_name.lower():
+                        if "psg" in t_name.lower() or "paris" in t_name.lower():
                             id_to_team[t_id] = HOME_TEAM_PADRAO
                             if score_raw.isdigit():
                                 home_score = int(score_raw)
@@ -694,145 +703,47 @@ def _resolver_estado_partida(
     return {**payload_placares, **_estado_encerrado_gelo(payload_placares)}
 
 
-def _montar_jogo_toluca_encerrado(agora: datetime) -> Dict[str, Any]:
-    home_team = "Palmeiras"
-    away_team = "Toluca"
-    local_partida = LOCAL_PARTIDA_PADRAO
-    inicio_dt = _para_sp(INICIO_TOLUCA_ENCERRADO)
-
-    escudo_home = _resolver_escudo(home_team)
-    escudo_away = ESCUDO_TOLUCA_OFICIAL
-    dados_gols = _processar_gols([], home_team, away_team, PLACAR_FINAL_TOLUCA_HOME, PLACAR_FINAL_TOLUCA_AWAY)
-    payload_placares = _montar_payload_placares(
-        home_score_90=PLACAR_FINAL_TOLUCA_HOME,
-        away_score_90=PLACAR_FINAL_TOLUCA_AWAY,
-        home_score_atual=PLACAR_FINAL_TOLUCA_HOME,
-        away_score_atual=PLACAR_FINAL_TOLUCA_AWAY,
-        pen_home=None,
-        pen_away=None,
-        teve_prorrogacao=False,
-        teve_penaltis=False,
-        em_penaltis=False,
-        cobrancas_penaltis=[],
-    )
-    estado = _estado_encerrado_gelo(payload_placares)
-    info_dia = _resolver_dia_relativo(inicio_dt, agora)
-
-    return {
-        "id": "mundial-palmeiras-toluca-2026-12-09",
-        "campeonato": "Mundial de Clubes",
-        "competicao_slug": "mundial-de-clubes",
-        "fonte_dados": "historico_encerrado",
-        "atualizado_em": agora.isoformat(),
-        "intervalo_polling_segundos": 10,
-        "name": f"{away_team} vs {home_team}",
-        "match_label": f"{home_team} vs {away_team}",
-        "home_team": home_team,
-        "away_team": away_team,
-        "home_logo": escudo_home,
-        "away_logo": escudo_away,
-        "escudo_mandante": escudo_home,
-        "escudo_visitante": escudo_away,
-        "local": local_partida,
-        "venue": VENUE_PADRAO,
-        "city": CIDADE_PADRAO,
-        "data": inicio_dt.strftime("%d/%m/%Y"),
-        "horario": inicio_dt.strftime("%H:%M"),
-        "dia_relativo": info_dia["dia_relativo"],
-        "rotulo_dia": info_dia["rotulo_dia"],
-        "texto_chamada": info_dia["texto_chamada"],
-        "data_horario_formatado": f"{inicio_dt.strftime('%d/%m/%Y')} às {inicio_dt.strftime('%H:%M')}",
-        "date": inicio_dt.isoformat(),
-        "aba": estado["aba"],
-        "status": estado["status"],
-        "estado_partida": estado["estado_partida"],
-        "periodo": estado["periodo"],
-        "tempo_jogo": estado["tempo_jogo"],
-        "cronometro": estado["cronometro"],
-        "acrescimos": estado["acrescimos"],
-        "mensagem_topo": estado["mensagem_topo"],
-        "descricao_status": estado["descricao_status"],
-        "cor_status": estado["cor_status"],
-        "cor": estado["cor"],
-        "badge_color": estado["badge_color"],
-        "cor_hex": estado["cor_hex"],
-        "ao_vivo": estado["ao_vivo"],
-        "encerrado": estado["encerrado"],
-        "teve_prorrogacao": payload_placares["teve_prorrogacao"],
-        "teve_penaltis": payload_placares["teve_penaltis"],
-        "exibicao_centro": payload_placares["exibicao_centro"],
-        "placar": payload_placares["placar"],
-        "home_score": payload_placares["home_score"],
-        "away_score": payload_placares["away_score"],
-        "placar_90": payload_placares["placar_90"],
-        "placar_90_min": payload_placares["placar_90_min"],
-        "home_score_90": payload_placares["home_score_90"],
-        "away_score_90": payload_placares["away_score_90"],
-        "placar_prorrogacao": payload_placares["placar_prorrogacao"],
-        "prorrogacao_home_score": payload_placares["prorrogacao_home_score"],
-        "prorrogacao_away_score": payload_placares["prorrogacao_away_score"],
-        "placar_penaltis": payload_placares["placar_penaltis"],
-        "penaltis_home_score": payload_placares["penaltis_home_score"],
-        "penaltis_away_score": payload_placares["penaltis_away_score"],
-        "cobrancas_penaltis": payload_placares["cobrancas_penaltis"],
-        "total_gols": dados_gols["total_gols"],
-        "gols": dados_gols["gols"],
-        "goals": dados_gols["goals"],
-        "gols_mandante": dados_gols["gols_mandante"],
-        "gols_visitante": dados_gols["gols_visitante"],
-        "resumo_gols": dados_gols["resumo_gols"],
-        "details": f"Mundial de Clubes • {local_partida} • {info_dia['texto_chamada']}",
-    }
-
-
-def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
-    agora_ts = time.time()
-    if _CACHE_MUNDIAL["data"] is not None and (agora_ts - _CACHE_MUNDIAL["timestamp"]) < CACHE_TTL_SEGUNDOS:
-        return _CACHE_MUNDIAL["data"]
-
+def _montar_proximo_jogo(agora: datetime, dados_live: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     home_team = HOME_TEAM_PADRAO
     away_team = AWAY_TEAM_PADRAO
     local_partida = LOCAL_PARTIDA_PADRAO
-    agora = datetime.now(TZ_SAO_PAULO)
     inicio_dt = _para_sp(INICIO_PROXIMO_JOGO)
 
-    dados_live = _consultar_fonte_ao_vivo_proximo_jogo()
-    home_score_atual = dados_live["home_score"] if dados_live else PLACAR_FALLBACK_HOME
-    away_score_atual = dados_live["away_score"] if dados_live else PLACAR_FALLBACK_AWAY
-    home_score_90 = dados_live["home_score_90"] if dados_live else home_score_atual
-    away_score_90 = dados_live["away_score_90"] if dados_live else away_score_atual
-    gols_brutos = dados_live["gols"] if dados_live else []
-    logos_dinamicos = dados_live.get("logos_dinamicos") if dados_live else {}
-
+    logos_dinamicos = (dados_live or {}).get("logos_dinamicos") or {}
     escudo_home = _resolver_escudo(home_team, logos_dinamicos=logos_dinamicos)
     escudo_away = _resolver_escudo(away_team, logos_dinamicos=logos_dinamicos)
 
-    dados_gols = _processar_gols(
-        gols_brutos,
-        home_team,
-        away_team,
-        home_score_atual,
-        away_score_atual,
-        logos_dinamicos=logos_dinamicos,
-    )
+    home_score_90 = int((dados_live or {}).get("home_score_90", PLACAR_FALLBACK_HOME))
+    away_score_90 = int((dados_live or {}).get("away_score_90", PLACAR_FALLBACK_AWAY))
+    home_score_atual = int((dados_live or {}).get("home_score", PLACAR_FALLBACK_HOME))
+    away_score_atual = int((dados_live or {}).get("away_score", PLACAR_FALLBACK_AWAY))
+
     estado = _resolver_estado_partida(
-        INICIO_PROXIMO_JOGO,
+        inicio_iso=INICIO_PROXIMO_JOGO,
         home_score_90=home_score_90,
         away_score_90=away_score_90,
         home_score_atual=home_score_atual,
         away_score_atual=away_score_atual,
         dados_live=dados_live,
     )
+    dados_gols = _processar_gols(
+        gols_brutos=(dados_live or {}).get("gols") or [],
+        home_team=home_team,
+        away_team=away_team,
+        home_score=estado["home_score"],
+        away_score=estado["away_score"],
+        logos_dinamicos=logos_dinamicos,
+    )
     info_dia = _resolver_dia_relativo(inicio_dt, agora)
 
-    proximo_jogo = {
-        "id": "mundial-palmeiras-mamelodi-sundowns-2026-12-12",
+    return {
+        "id": "mundial-psg-mamelodi-sundowns-2026-12-16",
         "campeonato": "Mundial de Clubes",
         "competicao_slug": "mundial-de-clubes",
-        "fonte_dados": dados_live["fonte"] if dados_live else "agendado_padrao",
+        "fonte_dados": (dados_live or {}).get("fonte") or "agendado_padrao",
         "atualizado_em": agora.isoformat(),
         "intervalo_polling_segundos": 10,
-        "name": f"{away_team} vs {home_team}",
+        "name": f"{home_team} vs {away_team}",
         "match_label": f"{home_team} vs {away_team}",
         "home_team": home_team,
         "away_team": away_team,
@@ -891,97 +802,79 @@ def _jogos_mundial_de_clubes() -> List[Dict[str, Any]]:
         "details": f"Mundial de Clubes • {local_partida} • {info_dia['texto_chamada']}",
     }
 
-    jogo_encerrado_toluca = _montar_jogo_toluca_encerrado(agora)
-    resultado = [proximo_jogo, jogo_encerrado_toluca]
 
-    _CACHE_MUNDIAL["timestamp"] = agora_ts
-    _CACHE_MUNDIAL["data"] = resultado
-    return resultado
+def _montar_jogo_toluca_encerrado(agora: datetime) -> Dict[str, Any]:
+    home_team = "Palmeiras"
+    away_team = "Toluca"
+    local_partida = "Estádio Jassim Bin Hamad (Doha, Catar)"
+    inicio_dt = _para_sp(INICIO_TOLUCA_ENCERRADO)
 
+    escudo_home = _resolver_escudo(home_team)
+    escudo_away = ESCUDO_TOLUCA_OFICIAL
+    dados_gols = _processar_gols([], home_team, away_team, PLACAR_FINAL_TOLUCA_HOME, PLACAR_FINAL_TOLUCA_AWAY)
+    payload_placares = _montar_payload_placares(
+        home_score_90=PLACAR_FINAL_TOLUCA_HOME,
+        away_score_90=PLACAR_FINAL_TOLUCA_AWAY,
+        home_score_atual=PLACAR_FINAL_TOLUCA_HOME,
+        away_score_atual=PLACAR_FINAL_TOLUCA_AWAY,
+        pen_home=None,
+        pen_away=None,
+        teve_prorrogacao=False,
+        teve_penaltis=False,
+        em_penaltis=False,
+        cobrancas_penaltis=[],
+    )
+    estado = _estado_encerrado_gelo(payload_placares)
+    info_dia = _resolver_dia_relativo(inicio_dt, agora)
 
-class SportsService:
-    @staticmethod
-    def listar_competicoes_engatilhadas() -> Dict[str, Any]:
-        return COMPETICOES_2027_ENGATILHADAS
-
-    @staticmethod
-    def fetch_sport_data(sport: str) -> List[Dict[str, Any]]:
-        slug = _normalizar_slug_competicao(sport)
-
-        if slug == "mundial-de-clubes":
-            return _jogos_mundial_de_clubes()
-
-        if slug in COMPETICOES_2027_ENGATILHADAS:
-            config_comp = COMPETICOES_2027_ENGATILHADAS[slug]
-            if not config_comp.get("ativo"):
-                return []
-            return list(config_comp.get("jogos", []))
-
-        url = SPORTS_ENDPOINTS.get(sport.lower())
-        if not url:
-            return []
-
-        try:
-            response = requests.get(url, timeout=8)
-            response.raise_for_status()
-            data = response.json()
-            events = data.get("events") or []
-            formatted_games: List[Dict[str, Any]] = []
-
-            for event in events:
-                if not isinstance(event, dict):
-                    continue
-                competitions = event.get("competitions") or [{}]
-                competition = competitions[0] if competitions and isinstance(competitions[0], dict) else {}
-                competitors = competition.get("competitors") or []
-
-                home_team = "Mandante"
-                away_team = "Visitante"
-                home_score = 0
-                away_score = 0
-                home_logo_espn = ""
-                away_logo_espn = ""
-
-                for comp in competitors:
-                    if not isinstance(comp, dict):
-                        continue
-                    team_obj = comp.get("team") or {}
-                    score_val = int(comp.get("score") or 0) if str(comp.get("score") or "").isdigit() else 0
-                    if comp.get("homeAway") == "home":
-                        home_team = team_obj.get("displayName") or "Mandante"
-                        home_score = score_val
-                        home_logo_espn = team_obj.get("logo") or ""
-                    elif comp.get("homeAway") == "away":
-                        away_team = team_obj.get("displayName") or "Visitante"
-                        away_score = score_val
-                        away_logo_espn = team_obj.get("logo") or ""
-
-                escudo_home = _resolver_escudo(home_team, logo_espn=home_logo_espn)
-                escudo_away = _resolver_escudo(away_team, logo_espn=away_logo_espn)
-                dados_gols = _processar_gols([], home_team, away_team, home_score, away_score)
-                status_desc = (
-                    ((event.get("status") or {}).get("type") or {}).get("description") or "Agendado"
-                )
-                formatted_games.append({
-                    "id": str(event.get("id") or ""),
-                    "campeonato": sport,
-                    "name": f"{away_team} vs {home_team}",
-                    "home_team": home_team,
-                    "away_team": away_team,
-                    "home_logo": escudo_home,
-                    "away_logo": escudo_away,
-                    "escudo_mandante": escudo_home,
-                    "escudo_visitante": escudo_away,
-                    "date": event.get("date") or "",
-                    "status": status_desc,
-                    "placar": dados_gols["placar"],
-                    "placar_90": dados_gols["placar"],
-                    "placar_90_min": dados_gols["placar"],
-                    "home_score": home_score,
-                    "away_score": away_score,
-                    "exibicao_centro": dados_gols["placar"],
-                    "details": event.get("shortName") or "",
-                })
-            return formatted_games
-        except Exception as e:
-            return [{"id": "error", "name": f"Erro ao buscar dados: {str(e)}", "date": "", "status": "failed"}]
+    return {
+        "id": "mundial-palmeiras-toluca-2026-12-09",
+        "campeonato": "Mundial de Clubes",
+        "competicao_slug": "mundial-de-clubes",
+        "fonte_dados": "historico_encerrado",
+        "atualizado_em": agora.isoformat(),
+        "intervalo_polling_segundos": 10,
+        "name": f"{away_team} vs {home_team}",
+        "match_label": f"{home_team} vs {away_team}",
+        "home_team": home_team,
+        "away_team": away_team,
+        "home_logo": escudo_home,
+        "away_logo": escudo_away,
+        "escudo_mandante": escudo_home,
+        "escudo_visitante": escudo_away,
+        "local": local_partida,
+        "venue": "Estádio Jassim Bin Hamad",
+        "city": "Doha, Catar",
+        "data": inicio_dt.strftime("%d/%m/%Y"),
+        "horario": inicio_dt.strftime("%H:%M"),
+        "dia_relativo": info_dia["dia_relativo"],
+        "rotulo_dia": info_dia["rotulo_dia"],
+        "texto_chamada": info_dia["texto_chamada"],
+        "data_horario_formatado": f"{inicio_dt.strftime('%d/%m/%Y')} às {inicio_dt.strftime('%H:%M')}",
+        "date": inicio_dt.isoformat(),
+        "aba": estado["aba"],
+        "status": estado["status"],
+        "estado_partida": estado["estado_partida"],
+        "periodo": estado["periodo"],
+        "tempo_jogo": estado["tempo_jogo"],
+        "cronometro": estado["cronometro"],
+        "acrescimos": estado["acrescimos"],
+        "mensagem_topo": estado["mensagem_topo"],
+        "descricao_status": estado["descricao_status"],
+        "cor_status": estado["cor_status"],
+        "cor": estado["cor"],
+        "badge_color": estado["badge_color"],
+        "cor_hex": estado["cor_hex"],
+        "ao_vivo": estado["ao_vivo"],
+        "encerrado": estado["encerrado"],
+        "teve_prorrogacao": payload_placares["teve_prorrogacao"],
+        "teve_penaltis": payload_placares["teve_penaltis"],
+        "exibicao_centro": payload_placares["exibicao_centro"],
+        "placar": payload_placares["placar"],
+        "home_score": payload_placares["home_score"],
+        "away_score": payload_placares["away_score"],
+        "placar_90": payload_placares["placar_90"],
+        "placar_90_min": payload_placares["placar_90_min"],
+        "home_score_90": payload_placares["home_score_90"],
+        "away_score_90": payload_placares["away_score_90"],
+        "placar_prorrogacao":
