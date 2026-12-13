@@ -3,7 +3,7 @@
 """
 services.py - API Esportes
 Retorna no Mundial de Clubes:
-1. PSG vs Mamelodi Sundowns (16/12/2026 às 08:00 BRT) na aba "agendados"
+1. PSG vs Mamelodi Sundowns (16/12/2026 às 13:00 BRT) na aba "agendados"
    (com escudos atualizados, polling de 10s, gols, 90', prorrogação, pênaltis e encerrados).
 2. Palmeiras vs Toluca (09/12/2026 às 14:00 BRT) mantido na aba "encerrados"
    (cor gelo #e2e8f0) com o escudo do Toluca atualizado e o placar final da partida normal.
@@ -31,9 +31,9 @@ ESPN_MUNDIAL_URLS = [
 CACHE_TTL_SEGUNDOS = 8
 _CACHE_MUNDIAL: Dict[str, Any] = {"timestamp": 0.0, "data": None}
 
-# Próxima partida: 16/12/2026 às 08:00 BRT
+# Próxima partida: 16/12/2026 às 13:00 BRT
 DATA_CONSULTA_ESPN = "20261216"
-INICIO_PROXIMO_JOGO = "2026-12-16T08:00:00-03:00"
+INICIO_PROXIMO_JOGO = "2026-12-16T13:00:00-03:00"
 
 # Partida encerrada mantida no histórico: 09/12/2026 às 14:00 BRT
 INICIO_TOLUCA_ENCERRADO = "2026-12-09T14:00:00-03:00"
