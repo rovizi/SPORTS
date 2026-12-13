@@ -877,4 +877,94 @@ def _montar_jogo_toluca_encerrado(agora: datetime) -> Dict[str, Any]:
         "placar_90_min": payload_placares["placar_90_min"],
         "home_score_90": payload_placares["home_score_90"],
         "away_score_90": payload_placares["away_score_90"],
-        "placar_prorrogacao":
+        "placar_prorrogacao": payload_placares["placar_prorrogacao"],
+        "prorrogacao_home_score": payload_placares["prorrogacao_home_score"],
+        "prorrogacao_away_score": payload_placares["prorrogacao_away_score"],
+        "placar_penaltis": payload_placares["placar_penaltis"],
+        "penaltis_home_score": payload_placares["penaltis_home_score"],
+        "penaltis_away_score": payload_placares["penaltis_away_score"],
+        "cobrancas_penaltis": payload_placares["cobrancas_penaltis"],
+        "total_gols": dados_gols["total_gols"],
+        "gols": dados_gols["gols"],
+        "goals": dados_gols["goals"],
+        "gols_mandante": dados_gols["gols_mandante"],
+        "gols_visitante": dados_gols["gols_visitante"],
+        "resumo_gols": dados_gols["resumo_gols"],
+        "details": f"Mundial de Clubes • {local_partida} • {info_dia['texto_chamada']}",
+    }
+
+
+def obter_dados_mundial(forcar_atualizacao: bool = False) -> Dict[str, Any]:
+    agora_ts = time.monotonic()
+    if (
+        not forcar_atualizacao
+        and _CACHE_MUNDIAL["data"] is not None
+        and (agora_ts - float(_CACHE_MUNDIAL["timestamp"])) < CACHE_TTL_SEGUNDOS
+    ):
+        return _CACHE_MUNDIAL["data"]
+
+    agora = datetime.now(TZ_SAO_PAULO)
+    dados_live = _consultar_fonte_ao_vivo_proximo_jogo()
+    proximo_jogo = _montar_proximo_jogo(agora, dados_live=dados_live)
+    jogo_toluca = _montar_jogo_toluca_encerrado(agora)
+
+    todos_jogos = [proximo_jogo, jogo_toluca]
+    agendados = [j for j in todos_jogos if j.get("aba") == "agendados"]
+    ao_vivo = [j for j in todos_jogos if j.get("aba") == "ao_vivo"]
+    encerrados = [j for j in todos_jogos if j.get("aba") == "encerrados"]
+
+    payload = {
+        "campeonato": "Mundial de Clubes",
+        "competicao_slug": "mundial-de-clubes",
+        "atualizado_em": agora.isoformat(),
+        "intervalo_polling_segundos": 10,
+        "cache_ttl_segundos": CACHE_TTL_SEGUNDOS,
+        "proximo_jogo": proximo_jogo,
+        "jogos": todos_jogos,
+        "matches": todos_jogos,
+        "abas": {
+            "agendados": agendados,
+            "ao_vivo": ao_vivo,
+            "encerrados": encerrados,
+        },
+        "competicoes_2027": COMPETICOES_2027_ENGATILHADAS,
+    }
+
+    _CACHE_MUNDIAL["timestamp"] = agora_ts
+    _CACHE_MUNDIAL["data"] = payload
+    return payload
+
+
+def obter_jogos_por_competicao(sport: str = "mundial-de-clubes", forcar_atualizacao: bool = False) -> Dict[str, Any]:
+    slug = _normalizar_slug_competicao(sport)
+    if slug == "mundial-de-clubes":
+        return obter_dados_mundial(forcar_atualizacao=forcar_atualizacao)
+
+    if slug in COMPETICOES_2027_ENGATILHADAS:
+        agora = datetime.now(TZ_SAO_PAULO)
+        comp = COMPETICOES_2027_ENGATILHADAS[slug]
+        return {
+            "campeonato": comp["nome"],
+            "competicao_slug": slug,
+            "temporada": comp["temporada"],
+            "ativo": comp["ativo"],
+            "atualizado_em": agora.isoformat(),
+            "jogos": list(comp["jogos"]),
+            "matches": list(comp["jogos"]),
+            "abas": {"agendados": [], "ao_vivo": [], "encerrados": []},
+        }
+
+    return obter_dados_mundial(forcar_atualizacao=forcar_atualizacao)
+
+
+def limpar_cache_mundial() -> None:
+    _CACHE_MUNDIAL["timestamp"] = 0.0
+    _CACHE_MUNDIAL["data"] = None
+
+
+class SportsService:
+    @classmethod
+    def fetch_sport_data(cls, sport_name: str, forcar_atualizacao: bool = False) -> List[Dict[str, Any]]:
+        dados = obter_jogos_por_competicao(sport=sport_name, forcar_atualizacao=forcar_atualizacao)
+        jogos = dados.get("jogos") or []
+        return list(jogos) if isinstance(jogos, list) else []
