@@ -3,10 +3,12 @@
 """
 services.py - API Esportes
 Retorna no Mundial de Clubes:
-1. PSG vs Mamelodi Sundowns (16/12/2026 às 13:00 BRT) na aba "agendados"
+1. PSG vs Mamelodi Sundowns (16/12/2026 às 13:00 BRT)
    (com escudos atualizados, polling de 10s, gols, 90', prorrogação, pênaltis e encerrados).
-2. Palmeiras vs Toluca (09/12/2026 às 14:00 BRT) mantido na aba "encerrados"
-   (cor gelo #e2e8f0) com o escudo do Toluca atualizado e o placar final da partida normal.
+2. Palmeiras vs Mamelodi Sundowns (12/12/2026 às 14:00 BRT) mantido na aba "encerrados"
+   (cor gelo #e2e8f0) com placar final 0 x 0.
+3. Palmeiras vs Toluca (09/12/2026 às 14:00 BRT) mantido na aba "encerrados"
+   (cor gelo #e2e8f0) com o escudo do Toluca atualizado e placar final 2 x 1.
 """
 
 from datetime import datetime, timedelta
@@ -35,7 +37,11 @@ _CACHE_MUNDIAL: Dict[str, Any] = {"timestamp": 0.0, "data": None}
 DATA_CONSULTA_ESPN = "20261216"
 INICIO_PROXIMO_JOGO = "2026-12-16T13:00:00-03:00"
 
-# Partida encerrada mantida no histórico: 09/12/2026 às 14:00 BRT
+# Partidas encerradas mantidas no histórico até janeiro:
+INICIO_MAMELODI_ENCERRADO = "2026-12-12T14:00:00-03:00"
+PLACAR_FINAL_MAMELODI_HOME = 0
+PLACAR_FINAL_MAMELODI_AWAY = 0
+
 INICIO_TOLUCA_ENCERRADO = "2026-12-09T14:00:00-03:00"
 PLACAR_FINAL_TOLUCA_HOME = 2
 PLACAR_FINAL_TOLUCA_AWAY = 1
@@ -201,7 +207,12 @@ def _processar_gols(
 
         lado = (
             "home"
-            if ("psg" in time_gol.lower() or "paris" in time_gol.lower() or time_gol.lower() == home_team.lower())
+            if (
+                "psg" in time_gol.lower()
+                or "paris" in time_gol.lower()
+                or "palmeiras" in time_gol.lower()
+                or time_gol.lower() == home_team.lower()
+            )
             else "away"
         )
         time_normalizado = home_team if lado == "home" else away_team
@@ -803,6 +814,103 @@ def _montar_proximo_jogo(agora: datetime, dados_live: Optional[Dict[str, Any]] =
     }
 
 
+def _montar_jogo_palmeiras_mamelodi_encerrado(agora: datetime) -> Dict[str, Any]:
+    home_team = "Palmeiras"
+    away_team = "Mamelodi Sundowns"
+    local_partida = "Estádio Jassim Bin Hamad (Doha, Catar)"
+    inicio_dt = _para_sp(INICIO_MAMELODI_ENCERRADO)
+
+    escudo_home = _resolver_escudo(home_team)
+    escudo_away = _resolver_escudo(away_team)
+    dados_gols = _processar_gols(
+        [],
+        home_team,
+        away_team,
+        PLACAR_FINAL_MAMELODI_HOME,
+        PLACAR_FINAL_MAMELODI_AWAY,
+    )
+    payload_placares = _montar_payload_placares(
+        home_score_90=PLACAR_FINAL_MAMELODI_HOME,
+        away_score_90=PLACAR_FINAL_MAMELODI_AWAY,
+        home_score_atual=PLACAR_FINAL_MAMELODI_HOME,
+        away_score_atual=PLACAR_FINAL_MAMELODI_AWAY,
+        pen_home=None,
+        pen_away=None,
+        teve_prorrogacao=False,
+        teve_penaltis=False,
+        em_penaltis=False,
+        cobrancas_penaltis=[],
+    )
+    estado = _estado_encerrado_gelo(payload_placares)
+    info_dia = _resolver_dia_relativo(inicio_dt, agora)
+
+    return {
+        "id": "mundial-palmeiras-mamelodi-sundowns-2026-12-12",
+        "campeonato": "Mundial de Clubes",
+        "competicao_slug": "mundial-de-clubes",
+        "fonte_dados": "historico_encerrado",
+        "atualizado_em": agora.isoformat(),
+        "intervalo_polling_segundos": 10,
+        "name": f"{home_team} vs {away_team}",
+        "match_label": f"{home_team} vs {away_team}",
+        "home_team": home_team,
+        "away_team": away_team,
+        "home_logo": escudo_home,
+        "away_logo": escudo_away,
+        "escudo_mandante": escudo_home,
+        "escudo_visitante": escudo_away,
+        "local": local_partida,
+        "venue": "Estádio Jassim Bin Hamad",
+        "city": "Doha, Catar",
+        "data": inicio_dt.strftime("%d/%m/%Y"),
+        "horario": inicio_dt.strftime("%H:%M"),
+        "dia_relativo": info_dia["dia_relativo"],
+        "rotulo_dia": info_dia["rotulo_dia"],
+        "texto_chamada": info_dia["texto_chamada"],
+        "data_horario_formatado": f"{inicio_dt.strftime('%d/%m/%Y')} às {inicio_dt.strftime('%H:%M')}",
+        "date": inicio_dt.isoformat(),
+        "aba": estado["aba"],
+        "status": estado["status"],
+        "estado_partida": estado["estado_partida"],
+        "periodo": estado["periodo"],
+        "tempo_jogo": estado["tempo_jogo"],
+        "cronometro": estado["cronometro"],
+        "acrescimos": estado["acrescimos"],
+        "mensagem_topo": estado["mensagem_topo"],
+        "descricao_status": estado["descricao_status"],
+        "cor_status": estado["cor_status"],
+        "cor": estado["cor"],
+        "badge_color": estado["badge_color"],
+        "cor_hex": estado["cor_hex"],
+        "ao_vivo": estado["ao_vivo"],
+        "encerrado": estado["encerrado"],
+        "teve_prorrogacao": payload_placares["teve_prorrogacao"],
+        "teve_penaltis": payload_placares["teve_penaltis"],
+        "exibicao_centro": payload_placares["exibicao_centro"],
+        "placar": payload_placares["placar"],
+        "home_score": payload_placares["home_score"],
+        "away_score": payload_placares["away_score"],
+        "placar_90": payload_placares["placar_90"],
+        "placar_90_min": payload_placares["placar_90_min"],
+        "home_score_90": payload_placares["home_score_90"],
+        "away_score_90": payload_placares["away_score_90"],
+        "placar_prorrogacao": payload_placares["placar_prorrogacao"],
+        "prorrogacao_home_score": payload_placares["prorrogacao_home_score"],
+        "prorrogacao_away_score": payload_placares["prorrogacao_away_score"],
+        "placar_penaltis": payload_placares["placar_penaltis"],
+        "penaltis_home_score": payload_placares["penaltis_home_score"],
+        "penaltis_away_score": payload_placares["penaltis_away_score"],
+        "cobrancas_penaltis": payload_placares["cobrancas_penaltis"],
+        "total_gols": dados_gols["total_gols"],
+        "gols": dados_gols["gols"],
+        "goals": dados_gols["goals"],
+        "gols_mandante": dados_gols["gols_mandante"],
+        "gols_visitante": dados_gols["gols_visitante"],
+        "resumo_gols": dados_gols["resumo_gols"],
+        "details": f"Mundial de Clubes • {local_partida} • {info_dia['texto_chamada']}",
+    }
+
+
 def _montar_jogo_toluca_encerrado(agora: datetime) -> Dict[str, Any]:
     home_team = "Palmeiras"
     away_team = "Toluca"
@@ -906,9 +1014,10 @@ def obter_dados_mundial(forcar_atualizacao: bool = False) -> Dict[str, Any]:
     agora = datetime.now(TZ_SAO_PAULO)
     dados_live = _consultar_fonte_ao_vivo_proximo_jogo()
     proximo_jogo = _montar_proximo_jogo(agora, dados_live=dados_live)
+    jogo_palmeiras_mamelodi = _montar_jogo_palmeiras_mamelodi_encerrado(agora)
     jogo_toluca = _montar_jogo_toluca_encerrado(agora)
 
-    todos_jogos = [proximo_jogo, jogo_toluca]
+    todos_jogos = [proximo_jogo, jogo_palmeiras_mamelodi, jogo_toluca]
     agendados = [j for j in todos_jogos if j.get("aba") == "agendados"]
     ao_vivo = [j for j in todos_jogos if j.get("aba") == "ao_vivo"]
     encerrados = [j for j in todos_jogos if j.get("aba") == "encerrados"]
