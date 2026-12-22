@@ -8,9 +8,9 @@ from zoneinfo import ZoneInfo
 TZ_BR = ZoneInfo("America/Sao_Paulo")
 
 ESCUDOS_CLUBES: Dict[str, str] = {
-    "santos": "https://i.postimg.cc/7Y1q8n2p/santos-2027.png",
-    "everton": "https://i.postimg.cc/28K9m4xL/everton-chile-2027.png",
-    "everton de vina del mar": "https://i.postimg.cc/28K9m4xL/everton-chile-2027.png",
+    "santos": "https://i.postimg.cc/Ghnn4wZq/santos-fc.png",
+    "everton": "https://i.postimg.cc/9X7vHmLD/Everton-FC-logo-2014.png",
+    "everton de vina del mar": "https://i.postimg.cc/9X7vHmLD/Everton-FC-logo-2014.png",
     "botafogo": "https://i.postimg.cc/63L5p9wr/botafogo-2027.png",
     "bahia": "https://i.postimg.cc/4d8R2v7T/bahia-2027.png",
     "bragantino": "https://i.postimg.cc/8z3N7k1M/bragantino-2027.png",
@@ -279,11 +279,6 @@ class SportsService:
 
     @classmethod
     async def buscar_fonte_externa(cls, sport: str) -> List[Dict[str, Any]]:
-        """
-        Substitua ou conecte aqui o seu provedor externo de dados ao vivo
-        (gols, cartões, tempo de jogo, intervalo, encerramento e pênaltis).
-        Por padrão, mantém os jogos base configurados da competição.
-        """
         if sport == "libertadores":
             return [dict(item) for item in JOGOS_BASE_LIBERTADORES_2027]
         return []
