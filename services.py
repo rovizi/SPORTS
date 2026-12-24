@@ -31,6 +31,9 @@ ESCUDOS_CLUBES: Dict[str, str] = {
     "montevideo city torque": "https://i.postimg.cc/MGQhBrDr/6017.png",
     "city torque": "https://i.postimg.cc/MGQhBrDr/6017.png",
     "torque": "https://i.postimg.cc/MGQhBrDr/6017.png",
+    "independiente rivadavia": "https://i.postimg.cc/DyhYZPmY/i.png",
+    "independiente de rivadavia": "https://i.postimg.cc/DyhYZPmY/i.png",
+    "rivadavia": "https://i.postimg.cc/DyhYZPmY/i.png",
     "botafogo": "https://i.postimg.cc/63L5p9wr/botafogo-2027.png",
     "bahia": "https://i.postimg.cc/4d8R2v7T/bahia-2027.png",
     "bragantino": "https://i.postimg.cc/8z3N7k1M/bragantino-2027.png",
@@ -51,7 +54,7 @@ ESCUDOS_CLUBES: Dict[str, str] = {
     "barcelona sc": "https://i.postimg.cc/2g8X5v3K/barcelona-sc-2027.png",
     "barcelona": "https://i.postimg.cc/8b3Q6m1H/barcelona-sc-2027.png",
     "atletico nacional": "https://i.postimg.cc/5r7F9y2Q/atletico-nacional-2027.png",
-    "the strongest": "https://i.postimg.cc/3w6H1u8Z/the-strongest-2027.png",
+    "the strongest": "https://i.postimg.cc/BQNNvWrF/escudo-oficial.png",
     "millonarios": "https://i.postimg.cc/9x2D4w7P/millonarios-2027.png",
     "bolivar": "https://i.postimg.cc/0m933k5Y/bolivar-2027.png",
 }
@@ -416,162 +419,4 @@ JOGOS_BASE_LIBERTADORES_2027: List[Dict[str, Any]] = [
         "fase": "2ª Fase",
         "status_fase": "confirmada",
         "rodada": "Ida",
-        "data_hora": "2027-02-17T21:30:00-03:00",
-        "data_texto": "17/02/2027 - 21:30",
-        "estadio": "Estádio Francisco Sánchez Rumoroso, Coquimbo - Chile",
-        "mandante": "Coquimbo Unido",
-        "visitante": "América de Cali",
-        "placar_mandante": None,
-        "placar_visitante": None,
-        "placar": "vs",
-        "status": "agendado",
-        "encerrado": False,
-        "gols": [],
-        "cartoes_amarelos": [],
-        "cartoes_vermelhos": [],
-        "penaltis": None,
-    },
-    {
-        "id": "pre-lib-2027-2f-03-volta",
-        "fase": "2ª Fase",
-        "status_fase": "confirmada",
-        "rodada": "Volta",
-        "data_hora": "2027-02-24T19:30:00-03:00",
-        "data_texto": "24/02/2027 - 19:30",
-        "estadio": "Estádio Olímpico Pascual Guerrero, Cáli - Colômbia",
-        "mandante": "América de Cali",
-        "visitante": "Coquimbo Unido",
-        "placar_mandante": None,
-        "placar_visitante": None,
-        "placar": "vs",
-        "status": "agendado",
-        "encerrado": False,
-        "gols": [],
-        "cartoes_amarelos": [],
-        "cartoes_vermelhos": [],
-        "penaltis": None,
-    },
-    {
-        "id": "pre-lib-2027-2f-04-ida",
-        "fase": "2ª Fase",
-        "status_fase": "confirmada",
-        "rodada": "Ida",
-        "data_hora": "2027-02-18T19:00:00-03:00",
-        "data_texto": "18/02/2027 - 19:00",
-        "estadio": "Estádio Gonzalo Pozo, Quito - Equador",
-        "mandante": "Aucas",
-        "visitante": "Montevideo City Torque",
-        "placar_mandante": None,
-        "placar_visitante": None,
-        "placar": "vs",
-        "status": "agendado",
-        "encerrado": False,
-        "gols": [],
-        "cartoes_amarelos": [],
-        "cartoes_vermelhos": [],
-        "penaltis": None,
-    },
-    {
-        "id": "pre-lib-2027-2f-04-volta",
-        "fase": "2ª Fase",
-        "status_fase": "confirmada",
-        "rodada": "Volta",
-        "data_hora": "2027-02-25T21:00:00-03:00",
-        "data_texto": "25/02/2027 - 21:00",
-        "estadio": "Estádio Centenario, Montevidéu - Uruguai",
-        "mandante": "Montevideo City Torque",
-        "visitante": "Aucas",
-        "placar_mandante": None,
-        "placar_visitante": None,
-        "placar": "vs",
-        "status": "agendado",
-        "encerrado": False,
-        "gols": [],
-        "cartoes_amarelos": [],
-        "cartoes_vermelhos": [],
-        "penaltis": None,
-    },
-]
-
-
-class SportsService:
-    _cache_jogos: Dict[str, List[Dict[str, Any]]] = {}
-    _polling_task: Optional[asyncio.Task] = None
-
-    @classmethod
-    async def buscar_fonte_externa(cls, sport: str) -> List[Dict[str, Any]]:
-        if sport == "libertadores":
-            return [dict(item) for item in JOGOS_BASE_LIBERTADORES_2027]
-        return []
-
-    @classmethod
-    async def sincronizar_competicao(cls, sport: str) -> List[Dict[str, Any]]:
-        slug = sport.strip().lower()
-        brutos = await cls.buscar_fonte_externa(slug)
-        agora_br = datetime.now(TZ_BR)
-        processados = [enriquecer_jogo(item, agora_br=agora_br) for item in brutos]
-        cls._cache_jogos[slug] = processados
-        return processados
-
-    @classmethod
-    def _obter_jogos_sincronos(cls, sport: str) -> List[Dict[str, Any]]:
-        slug = sport.strip().lower()
-        agora_br = datetime.now(TZ_BR)
-        if slug in cls._cache_jogos:
-            return [enriquecer_jogo(item, agora_br=agora_br) for item in cls._cache_jogos[slug]]
-        if slug == "libertadores":
-            processados = [enriquecer_jogo(item, agora_br=agora_br) for item in JOGOS_BASE_LIBERTADORES_2027]
-            cls._cache_jogos[slug] = processados
-            return processados
-        return []
-
-    @classmethod
-    def listar_jogos(cls, sport: str, aba: Optional[str] = None) -> Dict[str, Any]:
-        slug = sport.strip().lower()
-        jogos = cls._obter_jogos_sincronos(slug)
-        if aba:
-            aba_alvo = aba.strip().lower()
-            jogos = [j for j in jogos if str(j.get("aba", "")).lower() == aba_alvo]
-
-        return {
-            "campeonato": "Pré-Libertadores" if slug == "libertadores" else slug,
-            "temporada": 2027,
-            "atualizado_em": datetime.now(timezone.utc).isoformat(),
-            "clubes": dict(ESCUDOS_CLUBES),
-            "jogos": jogos,
-        }
-
-    @classmethod
-    def obter_libertadores(cls, aba: Optional[str] = None) -> Dict[str, Any]:
-        return cls.listar_jogos(sport="libertadores", aba=aba)
-
-    @classmethod
-    def fetch_sport_data(cls, sport_name: str) -> List[Dict[str, Any]]:
-        return cls._obter_jogos_sincronos(sport_name)
-
-    @classmethod
-    async def iniciar_polling_background(
-        cls,
-        competicoes: Optional[List[str]] = None,
-        intervalo_segundos: int = 10,
-    ) -> None:
-        if cls._polling_task and not cls._polling_task.done():
-            return
-
-        alvos = competicoes or [
-            "libertadores",
-            "mundial-de-clubes",
-            "copa-sul-americana",
-            "copa-do-brasil",
-        ]
-
-        async def _loop() -> None:
-            while True:
-                for comp in alvos:
-                    try:
-                        await cls.sincronizar_competicao(comp)
-                    except Exception:
-                        pass
-                await asyncio.sleep(intervalo_segundos)
-
-        cls._polling_task = asyncio.create_task(_loop())
+        "data_hora": "2027-02-17T21:3
