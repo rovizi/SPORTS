@@ -11,7 +11,7 @@ ESCUDOS_CLUBES: Dict[str, str] = {
     "santos": "https://i.postimg.cc/Ghnn4wZq/santos-fc.png",
     "everton": "https://i.postimg.cc/9X7vHmLD/Everton-FC-logo-2014.png",
     "everton de vina del mar": "https://i.postimg.cc/9X7vHmLD/Everton-FC-logo-2014.png",
-    "melgar": "https://i.postimg.cc/d3ZYWtmw/images.png",
+    "melgar": "https://i.postimg.cc/v8vYNcd7/images.png",
     "real potosi": "https://i.postimg.cc/JnDrFqMG/i-(1).png",
     "real potosí": "https://i.postimg.cc/JnDrFqMG/i-(1).png",
     "botafogo": "https://i.postimg.cc/63L5p9wr/botafogo-2027.png",
