@@ -26,6 +26,11 @@ ESCUDOS_CLUBES: Dict[str, str] = {
     "coquimbo": "https://i.postimg.cc/rsKXYFTK/Coquimbo-Unido.png",
     "america de cali": "https://i.postimg.cc/mg3qjF9V/32b80dede4853f5173e095aa1e3e65e8.png",
     "américa de cali": "https://i.postimg.cc/mg3qjF9V/32b80dede4853f5173e095aa1e3e65e8.png",
+    "aucas": "https://i.postimg.cc/rwPkx42n/3.png",
+    "sd aucas": "https://i.postimg.cc/rwPkx42n/3.png",
+    "montevideo city torque": "https://i.postimg.cc/MGQhBrDr/6017.png",
+    "city torque": "https://i.postimg.cc/MGQhBrDr/6017.png",
+    "torque": "https://i.postimg.cc/MGQhBrDr/6017.png",
     "botafogo": "https://i.postimg.cc/63L5p9wr/botafogo-2027.png",
     "bahia": "https://i.postimg.cc/4d8R2v7T/bahia-2027.png",
     "bragantino": "https://i.postimg.cc/8z3N7k1M/bragantino-2027.png",
@@ -229,7 +234,7 @@ def enriquecer_jogo(raw: Dict[str, Any], agora_br: Optional[datetime] = None) ->
         jogo["score"] = jogo["placar"]
     else:
         jogo["placar"] = jogo.get("placar") or "vs"
-        jogo["score"] = jogo.get("score") or jogo["placar"]
+        jogo["score"] = jogo["score"] if jogo.get("score") else jogo["placar"]
 
     gols = list(jogo.get("gols") or [])
     jogo["gols"] = gols
@@ -436,6 +441,46 @@ JOGOS_BASE_LIBERTADORES_2027: List[Dict[str, Any]] = [
         "estadio": "Estádio Olímpico Pascual Guerrero, Cáli - Colômbia",
         "mandante": "América de Cali",
         "visitante": "Coquimbo Unido",
+        "placar_mandante": None,
+        "placar_visitante": None,
+        "placar": "vs",
+        "status": "agendado",
+        "encerrado": False,
+        "gols": [],
+        "cartoes_amarelos": [],
+        "cartoes_vermelhos": [],
+        "penaltis": None,
+    },
+    {
+        "id": "pre-lib-2027-2f-04-ida",
+        "fase": "2ª Fase",
+        "status_fase": "confirmada",
+        "rodada": "Ida",
+        "data_hora": "2027-02-18T19:00:00-03:00",
+        "data_texto": "18/02/2027 - 19:00",
+        "estadio": "Estádio Gonzalo Pozo, Quito - Equador",
+        "mandante": "Aucas",
+        "visitante": "Montevideo City Torque",
+        "placar_mandante": None,
+        "placar_visitante": None,
+        "placar": "vs",
+        "status": "agendado",
+        "encerrado": False,
+        "gols": [],
+        "cartoes_amarelos": [],
+        "cartoes_vermelhos": [],
+        "penaltis": None,
+    },
+    {
+        "id": "pre-lib-2027-2f-04-volta",
+        "fase": "2ª Fase",
+        "status_fase": "confirmada",
+        "rodada": "Volta",
+        "data_hora": "2027-02-25T21:00:00-03:00",
+        "data_texto": "25/02/2027 - 21:00",
+        "estadio": "Estádio Centenario, Montevidéu - Uruguai",
+        "mandante": "Montevideo City Torque",
+        "visitante": "Aucas",
         "placar_mandante": None,
         "placar_visitante": None,
         "placar": "vs",
