@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 TZ_BR = ZoneInfo("America/Sao_Paulo")
 
-ESCUDOS_CLUBES: Dict[str, str] = {
+ESCUDOS_CLUBES: Dict[str, Optional[str]] = {
     "santos": "https://i.postimg.cc/Ghnn4wZq/santos-fc.png",
     "everton": "https://i.postimg.cc/9X7vHmLD/Everton-FC-logo-2014.png",
     "everton de vina del mar": "https://i.postimg.cc/9X7vHmLD/Everton-FC-logo-2014.png",
@@ -16,6 +16,12 @@ ESCUDOS_CLUBES: Dict[str, str] = {
     "real potosí": "https://i.postimg.cc/JnDrFqMG/i-(1).png",
     "deportivo la guaira": "https://i.postimg.cc/Bn3HT84H/ab91b23ef07b3cbc3d7cd77e75fc7367.png",
     "dlg": "https://i.postimg.cc/Bn3HT84H/ab91b23ef07b3cbc3d7cd77e75fc7367.png",
+    "deportivo recoleta": "https://i.postimg.cc/Hsq3fsHG/22517.png",
+    "recoleta": "https://i.postimg.cc/Hsq3fsHG/22517.png",
+    "universidad catolica": "https://i.postimg.cc/vBTW4pMt/Escudo-universidad-catolica-chile.png",
+    "universidad católica": "https://i.postimg.cc/vBTW4pMt/Escudo-universidad-catolica-chile.png",
+    "universidad catolica equ": "https://i.postimg.cc/vBTW4pMt/Escudo-universidad-catolica-chile.png",
+    "universidad catolica chile": "https://i.postimg.cc/vBTW4pMt/Escudo-universidad-catolica-chile.png",
     "botafogo": "https://i.postimg.cc/63L5p9wr/botafogo-2027.png",
     "bahia": "https://i.postimg.cc/4d8R2v7T/bahia-2027.png",
     "bragantino": "https://i.postimg.cc/8z3N7k1M/bragantino-2027.png",
@@ -64,7 +70,7 @@ def resolver_escudo(nome_clube: Optional[str]) -> Optional[str]:
     if chave in ESCUDOS_CLUBES:
         return ESCUDOS_CLUBES[chave]
     for candidato, url in ESCUDOS_CLUBES.items():
-        if chave in candidato or candidato in chave:
+        if url and (chave in candidato or candidato in chave):
             return url
     return None
 
@@ -306,6 +312,46 @@ JOGOS_BASE_LIBERTADORES_2027: List[Dict[str, Any]] = [
         "estadio": "Estádio Gran Parque Central, Montevidéu - Uruguai",
         "mandante": "Nacional",
         "visitante": "Deportivo La Guaira",
+        "placar_mandante": None,
+        "placar_visitante": None,
+        "placar": "vs",
+        "status": "agendado",
+        "encerrado": False,
+        "gols": [],
+        "cartoes_amarelos": [],
+        "cartoes_vermelhos": [],
+        "penaltis": None,
+    },
+    {
+        "id": "pre-lib-2027-1f-03-ida",
+        "fase": "1ª Fase",
+        "status_fase": "confirmada",
+        "rodada": "Ida",
+        "data_hora": "2027-02-03T21:00:00-03:00",
+        "data_texto": "03/02/2027 - 21:00",
+        "estadio": "Estádio Defensores del Chaco, Assunção - Paraguai",
+        "mandante": "Deportivo Recoleta",
+        "visitante": "Universidad Católica",
+        "placar_mandante": None,
+        "placar_visitante": None,
+        "placar": "vs",
+        "status": "agendado",
+        "encerrado": False,
+        "gols": [],
+        "cartoes_amarelos": [],
+        "cartoes_vermelhos": [],
+        "penaltis": None,
+    },
+    {
+        "id": "pre-lib-2027-1f-03-volta",
+        "fase": "1ª Fase",
+        "status_fase": "confirmada",
+        "rodada": "Volta",
+        "data_hora": "2027-02-10T19:00:00-03:00",
+        "data_texto": "10/02/2027 - 19:00",
+        "estadio": "Estádio Olímpico Atahualpa, Quito - Equador",
+        "mandante": "Universidad Católica",
+        "visitante": "Deportivo Recoleta",
         "placar_mandante": None,
         "placar_visitante": None,
         "placar": "vs",
