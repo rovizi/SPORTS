@@ -3,10 +3,15 @@
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+import json
+import re
 from typing import Any, Dict, List, Optional
+import urllib.request
 from zoneinfo import ZoneInfo
 
 TZ_BR = ZoneInfo("America/Sao_Paulo")
+
+ESPN_RECOPA_URL = "https://site.api.espn.com/apis/site/v2/sports/soccer/conmebol.recopa/scoreboard"
 
 ESCUDOS_CLUBES: Dict[str, str] = {
     "santos": "https://i.postimg.cc/Ghnn4wZq/santos-fc.png",
@@ -64,16 +69,23 @@ ESCUDOS_CLUBES: Dict[str, str] = {
     "the strongest": "https://i.postimg.cc/BQNNvWrF/escudo-oficial.png",
     "millonarios": "https://i.postimg.cc/9x2D4w7P/millonarios-2027.png",
     "bolivar": "https://i.postimg.cc/0m933k5Y/bolivar-2027.png",
+    "boca juniors": "https://i.postimg.cc/pVJTTZGQ/Boca-escudo.png",
+    "club atletico boca juniors": "https://i.postimg.cc/pVJTTZGQ/Boca-escudo.png",
+    "club atlético boca juniors": "https://i.postimg.cc/pVJTTZGQ/Boca-escudo.png",
+    "palmeiras": "https://i.postimg.cc/BQPVphrt/593-5932129-se-palmeiras-hd-logo-png-escudo-png-palmeiras-(1).png",
+    "sociedade esportiva palmeiras": "https://i.postimg.cc/BQPVphrt/593-5932129-se-palmeiras-hd-logo-png-escudo-png-palmeiras-(1).png",
 }
 
 ESTADOS_VISUAL: Dict[str, Dict[str, str]] = {
     "agendado": {"cor_nome": "neutro", "cor_hex": "#64748B", "label_padrao": "Agendado"},
     "andamento": {"cor_nome": "verde", "cor_hex": "#16A34A", "label_padrao": "Em andamento"},
-    "intervalo": {"cor_nome": "amarelo", "cor_hex": "#EAB308", "label_padrao": "Intervalo"},
+    "acrescimos": {"cor_nome": "verde", "cor_hex": "#16A34A", "label_padrao": "Nos acréscimos"},
+    "intervalo": {"cor_nome": "amarelo", "cor_hex": "#EAB308", "label_padrao": "Intervalo em descanso"},
+    "penaltis": {"cor_nome": "amarelo", "cor_hex": "#EAB308", "label_padrao": "Disputa de pênaltis"},
     "encerrado": {"cor_nome": "gelo", "cor_hex": "#E2E8F0", "label_padrao": "Encerrado"},
 }
 
-FASES_FINAIS_PENALTIS = {"semifinal", "semi", "final"}
+FASES_FINAIS_PENALTIS = {"semifinal", "semi", "final", "ida", "volta", "recopa"}
 
 
 def _normalizar_chave_clube(nome: Optional[str]) -> str:
@@ -90,6 +102,10 @@ def resolver_escudo(nome_clube: Optional[str]) -> Optional[str]:
         return ESCUDOS_CLUBES[chave]
     if "atletico nacional" in chave or "atlético nacional" in chave:
         return ESCUDOS_CLUBES["atletico nacional"]
+    if "boca juniors" in chave:
+        return ESCUDOS_CLUBES["boca juniors"]
+    if "palmeiras" in chave:
+        return ESCUDOS_CLUBES["palmeiras"]
     for candidato, url in ESCUDOS_CLUBES.items():
         if url and chave == candidato:
             return url
@@ -102,7 +118,7 @@ def _parse_inicio_br(raw: Dict[str, Any]) -> Optional[datetime]:
         dt = inicio
     elif isinstance(inicio, str) and inicio.strip():
         try:
-            dt = datetime.fromisoformat(inicio.strip())
+            dt = datetime.fromisoformat(inicio.strip().replace("Z", "+00:00"))
         except ValueError:
             return None
     else:
@@ -114,8 +130,119 @@ def _parse_inicio_br(raw: Dict[str, Any]) -> Optional[datetime]:
 
 
 def _permitir_penaltis(jogo: Dict[str, Any]) -> bool:
+    if jogo.get("permite_penaltis") is True:
+        return True
+    competicao = str(jogo.get("competicao", "")).strip().lower()
     fase = str(jogo.get("fase", "")).strip().lower()
-    return any(chave in fase for chave in FASES_FINAIS_PENALTIS)
+    rodada = str(jogo.get("rodada", "")).strip().lower()
+    texto = f"{competicao} {fase} {rodada}"
+    return any(chave in texto for chave in FASES_FINAIS_PENALTIS)
+
+
+def _formatar_cronometro_e_periodo(
+    relogio_raw: Optional[str],
+    status_fonte: str,
+    periodo_raw: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Regras de cronômetro:
+    - 1.º tempo: 0 a 45' (com acréscimos ex.: 45+2 -> 47')
+    - 2.º tempo: 45' a 90' (com acréscimos ex.: 90+3 -> 93')
+    - Prorrogação: só ativa se houver de fato (1º T Prorrogação / 2º T Prorrogação)
+    """
+    texto_base = f"{periodo_raw or ''} {relogio_raw or ''} {status_fonte or ''}".lower()
+    min_match = re.search(r"(\d{1,3})(?:\s*\+\s*(\d{1,2}))?", str(relogio_raw or ""))
+
+    periodo = None
+    minuto_efetivo: Optional[int] = None
+    acrescimo: Optional[int] = None
+    em_acrescimos = False
+    relogio_formatado: Optional[str] = None
+
+    if min_match:
+        base_min = int(min_match.group(1))
+        extra_min = int(min_match.group(2)) if min_match.group(2) else 0
+
+        if "extra" in texto_base or "prorrog" in texto_base or "aet" in texto_base or "et" in texto_base:
+            if "2" in texto_base or base_min > 105:
+                periodo = "2º T Prorrogação"
+                minuto_efetivo = min(120, max(105, base_min + extra_min))
+                if minuto_efetivo > 120:
+                    acrescimo = minuto_efetivo - 120
+                    em_acrescimos = True
+                    relogio_formatado = f"120+{acrescimo}'"
+                else:
+                    relogio_formatado = f"{minuto_efetivo}'"
+            else:
+                periodo = "1º T Prorrogação"
+                minuto_efetivo = min(105, max(90, base_min + extra_min))
+                if minuto_efetivo > 105:
+                    acrescimo = minuto_efetivo - 105
+                    em_acrescimos = True
+                    relogio_formatado = f"105+{acrescimo}'"
+                else:
+                    relogio_formatado = f"{minuto_efetivo}'"
+        elif "2" in texto_base or status_fonte == "2t" or (base_min > 45 and base_min <= 95):
+            periodo = "2º Tempo"
+            total = base_min + extra_min
+            if total > 90 or extra_min > 0:
+                acrescimo = extra_min if extra_min > 0 else total - 90
+                em_acrescimos = True
+                minuto_efetivo = 90 + acrescimo
+                relogio_formatado = f"{minuto_efetivo}' (90+{acrescimo}')"
+            else:
+                minuto_efetivo = max(45, min(90, total))
+                relogio_formatado = f"{minuto_efetivo}'"
+        else:
+            periodo = "1º Tempo"
+            total = base_min + extra_min
+            if total > 45 or extra_min > 0:
+                acrescimo = extra_min if extra_min > 0 else total - 45
+                em_acrescimos = True
+                minuto_efetivo = 45 + acrescimo
+                relogio_formatado = f"{minuto_efetivo}' (45+{acrescimo}')"
+            else:
+                minuto_efetivo = max(0, min(45, total))
+                relogio_formatado = f"{minuto_efetivo}'"
+
+    return {
+        "periodo": periodo,
+        "minuto": minuto_efetivo,
+        "acrescimo": acrescimo,
+        "em_acrescimos": em_acrescimos,
+        "relogio_formatado": relogio_formatado,
+    }
+
+
+def _normalizar_penaltis(jogo: Dict[str, Any], encerrado: bool) -> Optional[Dict[str, Any]]:
+    if not _permitir_penaltis(jogo):
+        return None
+    pen = jogo.get("penaltis")
+    if not isinstance(pen, dict):
+        return None
+
+    home_p = pen.get("home") if pen.get("home") is not None else pen.get("mandante")
+    away_p = pen.get("away") if pen.get("away") is not None else pen.get("visitante")
+    if home_p is None and away_p is None:
+        return None
+
+    home_int = int(home_p or 0)
+    away_int = int(away_p or 0)
+    ativo = bool(pen.get("ativo", not encerrado))
+    vencedor = pen.get("vencedor") or pen.get("winner")
+    if encerrado and not vencedor and home_int != away_int:
+        vencedor = jogo.get("mandante") if home_int > away_int else jogo.get("visitante")
+
+    return {
+        "ativo": ativo and not encerrado,
+        "encerrado": encerrado,
+        "mandante": home_int,
+        "visitante": away_int,
+        "home": home_int,
+        "away": away_int,
+        "score_text": f"{home_int} x {away_int}",
+        "vencedor": vencedor,
+    }
 
 
 def enriquecer_jogo(raw: Dict[str, Any], agora_br: Optional[datetime] = None) -> Dict[str, Any]:
@@ -189,22 +316,55 @@ def enriquecer_jogo(raw: Dict[str, Any], agora_br: Optional[datetime] = None) ->
         "full_time",
         "full-time",
     }
-    intervalo_fonte = status_fonte in {"intervalo", "ht", "half_time", "half-time"}
+    intervalo_fonte = status_fonte in {"intervalo", "ht", "half_time", "half-time", "intervalo_et"}
+    penaltis_norm = _normalizar_penaltis(jogo, encerrado=encerrado_fonte)
+    penaltis_ativos = bool(
+        not encerrado_fonte
+        and (status_fonte in {"penaltis", "shootout", "penalties"} or (penaltis_norm and penaltis_norm["ativo"]))
+    )
+
+    relogio_raw = jogo.get("tempo_jogo") or jogo.get("clock")
+    info_tempo = _formatar_cronometro_e_periodo(
+        relogio_raw=relogio_raw,
+        status_fonte=status_fonte,
+        periodo_raw=jogo.get("periodo"),
+    )
+
+    prorrogacao_ativa = bool(
+        not encerrado_fonte
+        and not penaltis_ativos
+        and (
+            status_fonte in {"prorrogacao", "aet", "extra_time", "1t_et", "2t_et"}
+            or (info_tempo["periodo"] and "Prorrogação" in info_tempo["periodo"])
+        )
+    )
 
     if encerrado_fonte:
         aba = "encerrado"
         estado_vis = "encerrado"
-        tempo_label = "Encerrado"
+        tempo_label = (
+            f"Encerrado (Pênaltis: {penaltis_norm['score_text']})"
+            if penaltis_norm
+            else "Encerrado"
+        )
+    elif penaltis_ativos:
+        aba = "ao_vivo"
+        estado_vis = "penaltis"
+        tempo_label = (
+            f"Pênaltis: {penaltis_norm['score_text']}"
+            if penaltis_norm
+            else "Disputa de pênaltis"
+        )
     elif intervalo_fonte:
         aba = "ao_vivo"
         estado_vis = "intervalo"
-        tempo_label = "Intervalo"
+        tempo_label = "Intervalo em descanso"
     else:
         entrou_janela_10m = False
         if inicio_br:
             entrou_janela_10m = agora >= (inicio_br - timedelta(minutes=10))
 
-        em_andamento_fonte = status_fonte in {
+        em_andamento_fonte = prorrogacao_ativa or status_fonte in {
             "ao_vivo",
             "ao vivo",
             "live",
@@ -218,14 +378,23 @@ def enriquecer_jogo(raw: Dict[str, Any], agora_br: Optional[datetime] = None) ->
 
         if entrou_janela_10m or em_andamento_fonte:
             aba = "ao_vivo"
-            estado_vis = "andamento"
-            relogio = jogo.get("tempo_jogo") or jogo.get("clock")
-            if relogio:
-                tempo_label = str(relogio)
-            elif inicio_br and agora < inicio_br:
-                tempo_label = "Começa em até 10 min"
+            if info_tempo["em_acrescimos"]:
+                estado_vis = "acrescimos"
+                tempo_label = f"Nos acréscimos • {info_tempo['relogio_formatado']}"
+            elif prorrogacao_ativa:
+                estado_vis = "andamento"
+                parte = info_tempo["periodo"] or "Prorrogação"
+                tempo_label = f"Em prorrogação • {parte}"
             else:
-                tempo_label = "Ao vivo"
+                estado_vis = "andamento"
+                if info_tempo["relogio_formatado"]:
+                    tempo_label = info_tempo["relogio_formatado"]
+                elif relogio_raw:
+                    tempo_label = str(relogio_raw)
+                elif inicio_br and agora < inicio_br:
+                    tempo_label = "Começa em até 10 min"
+                else:
+                    tempo_label = "Ao vivo"
         else:
             aba = "agendado"
             estado_vis = "agendado"
@@ -235,6 +404,11 @@ def enriquecer_jogo(raw: Dict[str, Any], agora_br: Optional[datetime] = None) ->
     jogo["status"] = aba
     jogo["aba"] = aba
     jogo["estado_partida"] = estado_vis
+    jogo["periodo"] = info_tempo["periodo"]
+    jogo["minuto_jogo"] = info_tempo["minuto"]
+    jogo["acrescimos_minutos"] = info_tempo["acrescimo"]
+    jogo["em_acrescimos"] = info_tempo["em_acrescimos"]
+    jogo["em_prorrogacao"] = prorrogacao_ativa
     jogo["tempo_jogo"] = tempo_label
     jogo["cor_status"] = visual["cor_nome"]
     jogo["cor_hex"] = visual["cor_hex"]
@@ -251,16 +425,67 @@ def enriquecer_jogo(raw: Dict[str, Any], agora_br: Optional[datetime] = None) ->
     gols = list(jogo.get("gols") or [])
     jogo["gols"] = gols
     jogo["ultimo_gol"] = gols[-1] if gols else None
-    jogo["cartoes_amarelos"] = list(jogo.get("cartoes_amarelos") or [])
-    jogo["cartoes_vermelhos"] = list(jogo.get("cartoes_vermelhos") or [])
+    jogo["gols_penaltis"] = penaltis_norm["score_text"] if penaltis_norm else None
+    jogo["penaltis"] = penaltis_norm
 
-    if _permitir_penaltis(jogo) and jogo.get("penaltis"):
-        jogo["penaltis"] = jogo["penaltis"]
-    else:
-        jogo["penaltis"] = None
+    # Só retorna listas de cartões quando houver eventos reais na fonte
+    amarelos = [c for c in (jogo.get("cartoes_amarelos") or []) if c]
+    vermelhos = [c for c in (jogo.get("cartoes_vermelhos") or []) if c]
+    jogo["cartoes_amarelos"] = amarelos
+    jogo["cartoes_vermelhos"] = vermelhos
+    jogo["tem_cartoes"] = bool(amarelos or vermelhos)
 
     return jogo
 
+
+JOGOS_RECOPA_2027: List[Dict[str, Any]] = [
+    {
+        "id": "recopa-2027-ida",
+        "competicao": "Recopa Sul-Americana",
+        "fase": "Ida",
+        "status_fase": "confirmada",
+        "rodada": "Ida",
+        "permite_prorrogacao": True,
+        "permite_penaltis": True,
+        "data_hora": "2027-02-18T21:30:00-03:00",
+        "data_texto": "18/02/2027 - 21:30",
+        "estadio": "La Bombonera, Buenos Aires",
+        "mandante": "Boca Juniors",
+        "visitante": "Palmeiras",
+        "placar_mandante": None,
+        "placar_visitante": None,
+        "placar": "vs",
+        "status": "agendado",
+        "encerrado": False,
+        "gols": [],
+        "cartoes_amarelos": [],
+        "cartoes_vermelhos": [],
+        "penaltis": None,
+    },
+    {
+        "id": "recopa-2027-volta",
+        "competicao": "Recopa Sul-Americana",
+        "fase": "Volta",
+        "status_fase": "confirmada",
+        "rodada": "Volta",
+        "permite_prorrogacao": True,
+        "permite_penaltis": True,
+        "data_hora": "2027-02-25T21:30:00-03:00",
+        "data_texto": "25/02/2027 - 21:30",
+        "estadio": "Nubank Parque, São Paulo - SP",
+        "mandante": "Palmeiras",
+        "visitante": "Boca Juniors",
+        "placar_mandante": None,
+        "placar_visitante": None,
+        "placar": "vs",
+        "status": "agendado",
+        "encerrado": False,
+        "gols": [],
+        "cartoes_amarelos": [],
+        "cartoes_vermelhos": [],
+        "penaltis": None,
+    },
+]
 
 JOGOS_BASE_LIBERTADORES_2027: List[Dict[str, Any]] = [
     {
@@ -586,14 +811,113 @@ JOGOS_BASE_LIBERTADORES_2027: List[Dict[str, Any]] = [
 ]
 
 
+def _extrair_eventos_espn(competition: Dict[str, Any], competitors: List[Dict[str, Any]]) -> Dict[str, Any]:
+    mapa_times = {
+        str((c.get("team") or {}).get("id") or ""): (
+            (c.get("team") or {}).get("displayName") or (c.get("team") or {}).get("name") or ""
+        )
+        for c in competitors
+    }
+    gols: List[Dict[str, Any]] = []
+    amarelos: List[Dict[str, Any]] = []
+    vermelhos: List[Dict[str, Any]] = []
+
+    for detail in competition.get("details") or []:
+        tipo_txt = str(((detail.get("type") or {}).get("text")) or detail.get("text") or "").lower()
+        minuto = ((detail.get("clock") or {}).get("displayValue") or "").strip() or None
+        time_nome = mapa_times.get(str(((detail.get("team") or {}).get("id")) or ""), "")
+        atletas = detail.get("athletesInvolved") or []
+        jogador = ((atletas[0] or {}).get("displayName") or "").strip() or None
+
+        if detail.get("scoringPlay") or "goal" in tipo_txt or "gol" in tipo_txt:
+            periodo = "Pênaltis" if "penalt" in tipo_txt or "shootout" in tipo_txt else "Tempo regulamentar"
+            gols.append({"jogador": jogador, "minuto": minuto, "periodo": periodo, "time": time_nome})
+        elif detail.get("redCard") or "red card" in tipo_txt or "vermelho" in tipo_txt:
+            vermelhos.append({"jogador": jogador, "minuto": minuto, "time": time_nome})
+        elif detail.get("yellowCard") or "yellow card" in tipo_txt or "amarelo" in tipo_txt:
+            amarelos.append({"jogador": jogador, "minuto": minuto, "time": time_nome})
+
+    return {"gols": gols, "cartoes_amarelos": amarelos, "cartoes_vermelhos": vermelhos}
+
+
+def _mesclar_recopa_espn(base_jogos: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    jogos = [json.loads(json.dumps(j)) for j in base_jogos]
+    try:
+        req = urllib.request.Request(
+            ESPN_RECOPA_URL,
+            headers={"User-Agent": "Mozilla/5.0", "Cache-Control": "no-cache"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            payload = json.loads(resp.read().decode("utf-8")) if resp.status == 200 else {}
+    except Exception:
+        return jogos
+
+    eventos = payload.get("events") or []
+    for jogo in jogos:
+        dt_base = _parse_inicio_br(jogo)
+        dia_base = dt_base.strftime("%Y-%m-%d") if dt_base else ""
+        for ev in eventos:
+            dt_ev = _parse_inicio_br({"data_hora": ev.get("date")})
+            if not dt_ev or dt_ev.strftime("%Y-%m-%d") != dia_base:
+                continue
+
+            status_type = ((ev.get("status") or {}).get("type") or {})
+            state = str(status_type.get("state") or "pre").lower()
+            name_type = str(status_type.get("name") or "").upper()
+            detail = " ".join(str(status_type.get(k) or "").lower() for k in ("description", "detail", "shortDetail"))
+            completed = bool(status_type.get("completed", False))
+            clock = (ev.get("status") or {}).get("displayClock") or status_type.get("shortDetail")
+
+            comp = (ev.get("competitions") or [{}])[0]
+            competitors = comp.get("competitors") or []
+            home_c = next((c for c in competitors if c.get("homeAway") == "home"), {})
+            away_c = next((c for c in competitors if c.get("homeAway") == "away"), {})
+
+            if completed or state == "post":
+                jogo["encerrado"] = True
+                jogo["status_fonte"] = "encerrado"
+            elif "PENALT" in name_type or "shootout" in detail:
+                jogo["status_fonte"] = "penaltis"
+            elif name_type == "STATUS_HALFTIME" or "halftime" in detail:
+                jogo["status_fonte"] = "intervalo"
+            elif "extra" in detail or "aet" in detail:
+                jogo["status_fonte"] = "prorrogacao"
+            elif state == "in":
+                jogo["status_fonte"] = "ao_vivo"
+
+            jogo["tempo_jogo"] = clock
+            if home_c.get("score") is not None:
+                jogo["placar_mandante"] = int(str(home_c.get("score")).split()[0])
+            if away_c.get("score") is not None:
+                jogo["placar_visitante"] = int(str(away_c.get("score")).split()[0])
+
+            if home_c.get("shootoutScore") is not None or away_c.get("shootoutScore") is not None:
+                jogo["penaltis"] = {
+                    "home": int(home_c.get("shootoutScore") or 0),
+                    "away": int(away_c.get("shootoutScore") or 0),
+                    "ativo": not jogo["encerrado"],
+                }
+
+            eventos_extraidos = _extrair_eventos_espn(comp, competitors)
+            jogo["gols"] = eventos_extraidos["gols"]
+            jogo["cartoes_amarelos"] = eventos_extraidos["cartoes_amarelos"]
+            jogo["cartoes_vermelhos"] = eventos_extraidos["cartoes_vermelhos"]
+            break
+
+    return jogos
+
+
 class SportsService:
     _cache_jogos: Dict[str, List[Dict[str, Any]]] = {}
     _polling_task: Optional[asyncio.Task] = None
 
     @classmethod
     async def buscar_fonte_externa(cls, sport: str) -> List[Dict[str, Any]]:
-        if sport == "libertadores":
+        slug = sport.strip().lower()
+        if slug == "libertadores":
             return [dict(item) for item in JOGOS_BASE_LIBERTADORES_2027]
+        if slug in {"recopa", "recopa-sul-americana", "recopa-2027"}:
+            return await asyncio.to_thread(_mesclar_recopa_espn, JOGOS_RECOPA_2027)
         return []
 
     @classmethod
@@ -615,6 +939,11 @@ class SportsService:
             processados = [enriquecer_jogo(item, agora_br=agora_br) for item in JOGOS_BASE_LIBERTADORES_2027]
             cls._cache_jogos[slug] = processados
             return processados
+        if slug in {"recopa", "recopa-sul-americana", "recopa-2027"}:
+            brutos = _mesclar_recopa_espn(JOGOS_RECOPA_2027)
+            processados = [enriquecer_jogo(item, agora_br=agora_br) for item in brutos]
+            cls._cache_jogos[slug] = processados
+            return processados
         return []
 
     @classmethod
@@ -625,9 +954,17 @@ class SportsService:
             aba_alvo = aba.strip().lower()
             jogos = [j for j in jogos if str(j.get("aba", "")).lower() == aba_alvo]
 
+        nomes = {
+            "libertadores": "Pré-Libertadores",
+            "recopa": "Recopa Sul-Americana",
+            "recopa-sul-americana": "Recopa Sul-Americana",
+            "recopa-2027": "Recopa Sul-Americana",
+        }
+
         return {
-            "campeonato": "Pré-Libertadores" if slug == "libertadores" else slug,
+            "campeonato": nomes.get(slug, slug),
             "temporada": 2027,
+            "polling_segundos": 30,
             "atualizado_em": datetime.now(timezone.utc).isoformat(),
             "clubes": dict(ESCUDOS_CLUBES),
             "jogos": jogos,
@@ -638,6 +975,10 @@ class SportsService:
         return cls.listar_jogos(sport="libertadores", aba=aba)
 
     @classmethod
+    def obter_recopa_2027(cls, aba: Optional[str] = None) -> Dict[str, Any]:
+        return cls.listar_jogos(sport="recopa", aba=aba)
+
+    @classmethod
     def fetch_sport_data(cls, sport_name: str) -> List[Dict[str, Any]]:
         return cls._obter_jogos_sincronos(sport_name)
 
@@ -645,13 +986,14 @@ class SportsService:
     async def iniciar_polling_background(
         cls,
         competicoes: Optional[List[str]] = None,
-        intervalo_segundos: int = 10,
+        intervalo_segundos: int = 30,
     ) -> None:
         if cls._polling_task and not cls._polling_task.done():
             return
 
         alvos = competicoes or [
             "libertadores",
+            "recopa",
             "mundial-de-clubes",
             "copa-sul-americana",
             "copa-do-brasil",
