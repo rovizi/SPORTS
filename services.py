@@ -1,4 +1,3 @@
-
 # -*- coding: utf-8 -*-
 
 import asyncio
@@ -144,12 +143,6 @@ def _formatar_cronometro_e_periodo(
     status_fonte: str,
     periodo_raw: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """
-    Regras de cronômetro:
-    - 1.º tempo: 0 a 45' (com acréscimos ex.: 45+2 -> 47')
-    - 2.º tempo: 45' a 90' (com acréscimos ex.: 90+3 -> 93')
-    - Prorrogação: só ativa se houver de fato (1º T Prorrogação / 2º T Prorrogação)
-    """
     texto_base = f"{periodo_raw or ''} {relogio_raw or ''} {status_fonte or ''}".lower()
     min_match = re.search(r"(\d{1,3})(?:\s*\+\s*(\d{1,2}))?", str(relogio_raw or ""))
 
@@ -182,7 +175,7 @@ def _formatar_cronometro_e_periodo(
                     relogio_formatado = f"105+{acrescimo}'"
                 else:
                     relogio_formatado = f"{minuto_efetivo}'"
-        elif "2" in texto_base or status_fonte == "2t" or (base_min > 45 and base_min <= 95):
+        elif "2" in texto_base or status_fonte == "2t" or (45 < base_min <= 95):
             periodo = "2º Tempo"
             total = base_min + extra_min
             if total > 90 or extra_min > 0:
@@ -255,6 +248,8 @@ def enriquecer_jogo(raw: Dict[str, Any], agora_br: Optional[datetime] = None) ->
     jogo["visitante"] = visitante
     jogo["home_team"] = mandante
     jogo["away_team"] = visitante
+    jogo["name"] = jogo.get("name") or f"{mandante} vs {visitante}".strip()
+    jogo["match_label"] = jogo.get("match_label") or jogo["name"]
 
     escudo_mandante = (
         jogo.get("escudo_mandante")
@@ -296,8 +291,10 @@ def enriquecer_jogo(raw: Dict[str, Any], agora_br: Optional[datetime] = None) ->
 
         jogo["data_hora_local"] = inicio_br.isoformat()
         jogo["data_iso"] = data_iso
+        jogo["data"] = data_str
         jogo["data_partida"] = data_str
         jogo["dia_label"] = dia_label
+        jogo["rotulo_dia"] = dia_label
         jogo["horario"] = horario_str
         jogo["data_texto"] = jogo.get("data_texto") or f"{data_str} - {horario_str}"
         jogo["date"] = jogo["data_texto"]
@@ -305,6 +302,7 @@ def enriquecer_jogo(raw: Dict[str, Any], agora_br: Optional[datetime] = None) ->
     else:
         horario_fallback = str(jogo.get("horario") or "A definir")
         jogo["dia_label"] = str(jogo.get("dia_label") or "Data a definir")
+        jogo["rotulo_dia"] = jogo["dia_label"]
         jogo["horario"] = horario_fallback
         jogo["resumo_agenda"] = f"{jogo['dia_label']} • {horario_fallback} • {estadio}"
 
@@ -407,28 +405,43 @@ def enriquecer_jogo(raw: Dict[str, Any], agora_br: Optional[datetime] = None) ->
     jogo["periodo"] = info_tempo["periodo"]
     jogo["minuto_jogo"] = info_tempo["minuto"]
     jogo["acrescimos_minutos"] = info_tempo["acrescimo"]
+    jogo["acrescimos"] = info_tempo["acrescimo"] or 0
     jogo["em_acrescimos"] = info_tempo["em_acrescimos"]
     jogo["em_prorrogacao"] = prorrogacao_ativa
+    jogo["teve_prorrogacao"] = bool(jogo.get("teve_prorrogacao") or prorrogacao_ativa)
+    jogo["teve_penaltis"] = bool(jogo.get("teve_penaltis") or penaltis_norm)
     jogo["tempo_jogo"] = tempo_label
+    jogo["cronometro"] = info_tempo["relogio_formatado"] or (str(relogio_raw) if relogio_raw else None)
     jogo["cor_status"] = visual["cor_nome"]
     jogo["cor_hex"] = visual["cor_hex"]
+    jogo["ao_vivo"] = aba == "ao_vivo"
+    jogo["encerrado"] = aba == "encerrado"
+    jogo["intervalo_polling_segundos"] = 30
 
     gols_mandante = jogo.get("placar_mandante")
     gols_visitante = jogo.get("placar_visitante")
     if gols_mandante is not None and gols_visitante is not None:
         jogo["placar"] = f"{gols_mandante} x {gols_visitante}"
         jogo["score"] = jogo["placar"]
+        jogo["home_score"] = int(gols_mandante)
+        jogo["away_score"] = int(gols_visitante)
     else:
         jogo["placar"] = jogo.get("placar") or "vs"
         jogo["score"] = jogo["score"] if jogo.get("score") else jogo["placar"]
+        jogo["home_score"] = 0
+        jogo["away_score"] = 0
 
     gols = list(jogo.get("gols") or [])
     jogo["gols"] = gols
+    jogo["goals"] = gols
+    jogo["total_gols"] = len(gols)
     jogo["ultimo_gol"] = gols[-1] if gols else None
     jogo["gols_penaltis"] = penaltis_norm["score_text"] if penaltis_norm else None
+    jogo["placar_penaltis"] = penaltis_norm["score_text"] if penaltis_norm else None
+    jogo["penaltis_home_score"] = penaltis_norm["home"] if penaltis_norm else None
+    jogo["penaltis_away_score"] = penaltis_norm["away"] if penaltis_norm else None
     jogo["penaltis"] = penaltis_norm
 
-    # Só retorna listas de cartões quando houver eventos reais na fonte
     amarelos = [c for c in (jogo.get("cartoes_amarelos") or []) if c]
     vermelhos = [c for c in (jogo.get("cartoes_vermelhos") or []) if c]
     jogo["cartoes_amarelos"] = amarelos
@@ -441,6 +454,7 @@ def enriquecer_jogo(raw: Dict[str, Any], agora_br: Optional[datetime] = None) ->
 JOGOS_RECOPA_2027: List[Dict[str, Any]] = [
     {
         "id": "recopa-2027-ida",
+        "name": "Boca Juniors vs Palmeiras",
         "competicao": "Recopa Sul-Americana",
         "fase": "Ida",
         "status_fase": "confirmada",
@@ -464,6 +478,7 @@ JOGOS_RECOPA_2027: List[Dict[str, Any]] = [
     },
     {
         "id": "recopa-2027-volta",
+        "name": "Palmeiras vs Boca Juniors",
         "competicao": "Recopa Sul-Americana",
         "fase": "Volta",
         "status_fase": "confirmada",
