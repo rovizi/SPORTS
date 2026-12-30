@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 TZ_BRT = ZoneInfo("America/Sao_Paulo")
@@ -35,6 +35,8 @@ JOGOS_SUPERCOPA_2027: List[Dict[str, Any]] = [
         "placar_mandante": None,
         "placar_visitante": None,
         "placar": "vs",
+        "minuto": None,
+        "periodo": None,
         "status": "agendado",
         "encerrado": False,
         "teve_prorrogacao": False,
@@ -64,6 +66,8 @@ JOGOS_RECOPA_2027: List[Dict[str, Any]] = [
         "placar_mandante": None,
         "placar_visitante": None,
         "placar": "vs",
+        "minuto": None,
+        "periodo": None,
         "status": "agendado",
         "encerrado": False,
         "teve_prorrogacao": False,
@@ -90,6 +94,8 @@ JOGOS_RECOPA_2027: List[Dict[str, Any]] = [
         "placar_mandante": None,
         "placar_visitante": None,
         "placar": "vs",
+        "minuto": None,
+        "periodo": None,
         "status": "agendado",
         "encerrado": False,
         "teve_prorrogacao": False,
@@ -116,6 +122,16 @@ NOMES_COMPETICOES: Dict[str, str] = {
     "recopa": "Recopa Sul-Americana",
 }
 
+STATUS_ENCERRADOS_FONTE = {
+    "encerrado",
+    "finalizado",
+    "ft",
+    "aet",
+    "pen",
+    "encerrado_prorrogacao",
+    "encerrado_penaltis",
+}
+
 
 def _normalizar_clube(nome: Optional[str]) -> str:
     return (nome or "").strip().lower()
@@ -132,6 +148,76 @@ def _parse_iso_brt(valor: Optional[str]) -> Optional[datetime]:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=TZ_BRT)
     return dt.astimezone(TZ_BRT)
+
+
+def _extrair_minuto_base(minuto: Any) -> Tuple[Optional[int], bool, str]:
+    if minuto is None:
+        return (None, False, "")
+    texto = str(minuto).strip()
+    if not texto:
+        return (None, False, "")
+    tem_acrescimo = "+" in texto
+    base_str = texto.split("+")[0].replace("'", "").strip()
+    try:
+        return (int(base_str), tem_acrescimo, texto)
+    except ValueError:
+        return (None, tem_acrescimo, texto)
+
+
+def _classificar_por_minuto_e_periodo(
+    minuto: Any,
+    periodo: Optional[str],
+    status_raw: str,
+) -> Tuple[str, str, str, bool, bool]:
+    """Retorna (status_final, tempo_jogo, cor_hex, em_prorrogacao, em_penaltis)."""
+    p = (periodo or status_raw or "").strip().lower()
+    min_num, tem_acrescimo, texto_min = _extrair_minuto_base(minuto)
+
+    if p in {"penaltis", "penalties", "shootout"}:
+        rotulo = f"Pênaltis ({texto_min})" if texto_min else "Disputa de pênaltis"
+        return ("ao_vivo", rotulo, "#EAB308", False, True)
+
+    if p in {"intervalo", "ht"}:
+        return ("ao_vivo", "Intervalo em descanso", "#EAB308", False, False)
+
+    if p in {"prorrogacao", "extra_time", "et", "et1", "et2"}:
+        if min_num is not None:
+            if min_num <= 105:
+                rotulo = "Acréscimos 1ºT Prorr." if tem_acrescimo else "1º Tempo Prorr."
+            else:
+                rotulo = "Acréscimos 2ºT Prorr." if tem_acrescimo else "2º Tempo Prorr."
+        else:
+            rotulo = "Acréscimos Prorr." if tem_acrescimo else "Prorrogação"
+        return ("ao_vivo", rotulo, "#16A34A", True, False)
+
+    if p in {"1t", "primeiro_tempo", "1h"}:
+        if min_num is not None and min_num > 45:
+            return ("ao_vivo", "Acréscimos 1ºT", "#16A34A", False, False)
+        rotulo = "Acréscimos 1ºT" if tem_acrescimo else "1º Tempo"
+        return ("ao_vivo", rotulo, "#16A34A", False, False)
+
+    if p in {"2t", "segundo_tempo", "2h"}:
+        if min_num is not None and min_num > 90:
+            return ("ao_vivo", "Acréscimos 2ºT", "#16A34A", False, False)
+        rotulo = "Acréscimos 2ºT" if tem_acrescimo else "2º Tempo"
+        return ("ao_vivo", rotulo, "#16A34A", False, False)
+
+    if min_num is not None:
+        if min_num <= 45:
+            rotulo = "Acréscimos 1ºT" if tem_acrescimo else "1º Tempo"
+            return ("ao_vivo", rotulo, "#16A34A", False, False)
+        if min_num <= 90:
+            rotulo = "Acréscimos 2ºT" if tem_acrescimo else "2º Tempo"
+            return ("ao_vivo", rotulo, "#16A34A", False, False)
+        if min_num <= 120:
+            rotulo = "Acréscimos Prorr." if tem_acrescimo else "Prorrogação"
+            return ("ao_vivo", rotulo, "#16A34A", True, False)
+        return ("ao_vivo", "Pênaltis", "#EAB308", False, True)
+
+    if p in {"acrescimos", "stoppage"}:
+        return ("ao_vivo", "Nos acréscimos", "#16A34A", False, False)
+
+    return ("ao_vivo", "Em andamento", "#16A34A", False, False)
 
 
 def _normalizar_gol(gol: Dict[str, Any], mandante: str, visitante: str) -> Dict[str, Any]:
@@ -151,13 +237,26 @@ def _normalizar_gol(gol: Dict[str, Any], mandante: str, visitante: str) -> Dict[
         elif t_norm == _normalizar_clube(visitante):
             lado = "visitante"
 
+    minuto_raw = gol.get("minuto") or gol.get("minute")
+    min_num, tem_acrescimo, _ = _extrair_minuto_base(minuto_raw)
+    periodo_raw = gol.get("periodo") or gol.get("half")
+    if not periodo_raw and min_num is not None:
+        if min_num <= 45:
+            periodo_raw = "1t"
+        elif min_num <= 90:
+            periodo_raw = "2t"
+        else:
+            periodo_raw = "prorrogacao"
+
     return {
         "jogador": jogador,
         "autor": jogador,
         "time": time_raw,
         "lado": lado,
-        "minuto": gol.get("minuto") or gol.get("minute"),
-        "periodo": gol.get("periodo") or gol.get("half") or "tempo_normal",
+        "minuto": minuto_raw,
+        "minuto_base": min_num,
+        "acrescimo": tem_acrescimo,
+        "periodo": periodo_raw or "tempo_normal",
         "tipo": gol.get("tipo") or ("contra" if gol.get("gol_contra") else "normal"),
     }
 
@@ -252,29 +351,24 @@ class SportsService:
         permite_penaltis = bool(item.get("permite_penaltis", True))
 
         status_raw = (item.get("status") or "agendado").strip().lower()
+        encerrado_fonte = bool(item.get("encerrado")) or (status_raw in STATUS_ENCERRADOS_FONTE)
         inicio = _parse_iso_brt(item.get("data_hora"))
 
         teve_prorrogacao = bool(
             item.get("teve_prorrogacao")
-            or status_raw in {"prorrogacao", "extra_time", "encerrado_prorrogacao"}
+            or status_raw in {"prorrogacao", "extra_time", "et", "aet", "encerrado_prorrogacao"}
             or any((g.get("periodo") == "prorrogacao") for g in gols)
         )
         foi_para_penaltis = bool(
             item.get("foi_para_penaltis")
             or penaltis is not None
-            or status_raw in {"penaltis", "penalties", "encerrado_penaltis"}
+            or status_raw in {"penaltis", "penalties", "pen", "encerrado_penaltis"}
         )
 
         em_prorrogacao = False
         em_penaltis = False
 
-        if item.get("encerrado") or status_raw in {
-            "encerrado",
-            "finalizado",
-            "ft",
-            "encerrado_prorrogacao",
-            "encerrado_penaltis",
-        }:
+        if encerrado_fonte:
             status_final = "encerrado"
             if foi_para_penaltis:
                 tempo_jogo = "Encerrado (Pênaltis)"
@@ -287,26 +381,40 @@ class SportsService:
             status_final = "ao_vivo"
             tempo_jogo = "Intervalo em descanso"
             cor_hex = "#EAB308"
-        elif status_raw in {"penaltis", "penalties"}:
-            status_final = "ao_vivo"
-            em_penaltis = True
-            tempo_jogo = item.get("tempo_jogo") or "Disputa de pênaltis"
-            cor_hex = "#EAB308"
-        elif status_raw in {"prorrogacao", "extra_time"}:
-            status_final = "ao_vivo"
-            em_prorrogacao = True
-            tempo_jogo = item.get("tempo_jogo") or "Prorrogação"
-            cor_hex = "#16A34A"
-        elif status_raw in {"acrescimos", "stoppage"}:
-            status_final = "ao_vivo"
-            tempo_jogo = item.get("tempo_jogo") or "Nos acréscimos"
-            cor_hex = "#16A34A"
-        elif status_raw in {"ao_vivo", "live", "em_andamento"} or (
-            inicio is not None and now >= (inicio - timedelta(minutes=10))
+        elif (
+            status_raw in {
+                "ao_vivo",
+                "live",
+                "em_andamento",
+                "1t",
+                "primeiro_tempo",
+                "1h",
+                "2t",
+                "segundo_tempo",
+                "2h",
+                "acrescimos",
+                "stoppage",
+                "prorrogacao",
+                "extra_time",
+                "et",
+                "et1",
+                "et2",
+                "penaltis",
+                "penalties",
+                "shootout",
+            }
+            or item.get("minuto") is not None
+            or (inicio is not None and now >= (inicio - timedelta(minutes=10)))
         ):
-            status_final = "ao_vivo"
-            tempo_jogo = item.get("tempo_jogo") or "Em andamento"
-            cor_hex = "#16A34A"
+            status_final, tempo_jogo, cor_hex, em_prorrogacao, em_penaltis = (
+                _classificar_por_minuto_e_periodo(
+                    minuto=item.get("minuto"),
+                    periodo=item.get("periodo"),
+                    status_raw=status_raw,
+                )
+            )
+            if item.get("tempo_jogo") and status_raw not in {"agendado", "live", "ao_vivo"}:
+                tempo_jogo = item["tempo_jogo"]
         else:
             status_final = "agendado"
             tempo_jogo = "Agendado"
@@ -349,6 +457,8 @@ class SportsService:
                 "em_prorrogacao": em_prorrogacao,
                 "em_penaltis": em_penaltis,
                 "penaltis": penaltis,
+                "penaltis_mandante": penaltis["mandante"] if penaltis else None,
+                "penaltis_visitante": penaltis["visitante"] if penaltis else None,
                 "placar_penaltis": penaltis["placar_penaltis"] if penaltis else None,
             }
         )
