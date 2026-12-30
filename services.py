@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import asyncio
@@ -399,7 +398,13 @@ class SportsService:
             await asyncio.sleep(cls.POLLING_SEGUNDOS)
 
     @classmethod
-    def iniciar_polling_background(cls, alvos: Optional[List[str]] = None) -> None:
+    async def iniciar_polling_background(
+        cls,
+        alvos: Optional[List[str]] = None,
+        intervalo_segundos: Optional[int] = None,
+    ) -> None:
+        if intervalo_segundos is not None:
+            cls.POLLING_SEGUNDOS = max(5, int(intervalo_segundos))
         if cls._polling_task and not cls._polling_task.done():
             return
         lista = alvos or ["supercopa", "recopa"]
