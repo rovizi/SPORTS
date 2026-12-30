@@ -314,12 +314,15 @@ def _normalizar_penaltis(penaltis: Any) -> Optional[Dict[str, Any]]:
         score_text = penaltis.get("score_text") or penaltis.get("placar_penaltis")
         if not score_text and mandante is not None and visitante is not None:
             score_text = f"{mandante} x {visitante}"
+        vencedor = penaltis.get("vencedor")
+        if not vencedor and mandante is not None and visitante is not None and mandante != visitante:
+            vencedor = "mandante" if mandante > visitante else "visitante"
         return {
             "mandante": mandante,
             "visitante": visitante,
             "score_text": score_text,
             "placar_penaltis": score_text,
-            "vencedor": penaltis.get("vencedor"),
+            "vencedor": vencedor,
             "cobrancas": penaltis.get("cobrancas") or [],
         }
     return {"score_text": str(penaltis), "placar_penaltis": str(penaltis)}
@@ -348,13 +351,22 @@ def _mapear_evento_espn(ev: Dict[str, Any], slug: str, fallback_base: Dict[str, 
     relogio = status_obj.get("displayClock")
     minuto_num, _, _ = _extrair_minuto_base(relogio)
 
+    pen_m = int(home["shootoutScore"]) if str(home.get("shootoutScore", "")).isdigit() else None
+    pen_v = int(away["shootoutScore"]) if str(away.get("shootoutScore", "")).isdigit() else None
+    permite_penaltis = bool(fallback_base["permite_penaltis"])
+    penaltis = (
+        {"mandante": pen_m, "visitante": pen_v}
+        if (permite_penaltis and (pen_m is not None or pen_v is not None))
+        else None
+    )
+
     if completed_espn or name_espn in STATUS_ENCERRADOS_FONTE:
         status_raw = "encerrado"
         encerrado = True
     elif name_espn == "status_halftime":
         status_raw = "intervalo"
         encerrado = False
-    elif name_espn == "status_shootout":
+    elif name_espn == "status_shootout" and permite_penaltis:
         status_raw = "penaltis"
         encerrado = False
     elif state_espn == "in":
@@ -374,14 +386,6 @@ def _mapear_evento_espn(ev: Dict[str, Any], slug: str, fallback_base: Dict[str, 
     placar_m = int(home["score"]) if str(home.get("score", "")).isdigit() else None
     placar_v = int(away["score"]) if str(away.get("score", "")).isdigit() else None
 
-    pen_m = int(home["shootoutScore"]) if str(home.get("shootoutScore", "")).isdigit() else None
-    pen_v = int(away["shootoutScore"]) if str(away.get("shootoutScore", "")).isdigit() else None
-    penaltis = (
-        {"mandante": pen_m, "visitante": pen_v}
-        if (pen_m is not None or pen_v is not None)
-        else None
-    )
-
     gols: List[Dict[str, Any]] = []
     amarelos: List[Dict[str, Any]] = []
     vermelhos: List[Dict[str, Any]] = []
@@ -398,25 +402,50 @@ def _mapear_evento_espn(ev: Dict[str, Any], slug: str, fallback_base: Dict[str, 
         jogador = (athletes[0].get("displayName") if athletes else "") or ""
         team_id = str(((det.get("team") or {}).get("id")) or "")
         clube = team_map.get(team_id, "")
+        lado = "mandante" if team_id == str(home_team.get("id")) else ("visitante" if team_id == str(away_team.get("id")) else None)
 
         if det.get("scoringPlay") or "goal" in tipo_txt or "gol" in tipo_txt:
+            es_contra = "own" in tipo_txt or "contra" in tipo_txt
             gols.append({
                 "jogador": jogador,
                 "time": clube,
+                "lado": lado,
                 "minuto": clock_txt,
                 "periodo": "prorrogacao" if det.get("period", {}).get("number") in {3, 4} else "tempo_normal",
-                "tipo": "contra" if "own" in tipo_txt or "contra" in tipo_txt else "normal",
+                "tipo": "contra" if es_contra else "normal",
             })
         elif "yellow" in tipo_txt or "amarelo" in tipo_txt:
             amarelos.append({"jogador": jogador, "time": clube, "minuto": clock_txt})
         elif "red" in tipo_txt or "vermelho" in tipo_txt:
             vermelhos.append({"jogador": jogador, "time": clube, "minuto": clock_txt})
 
+    if (placar_m is None or placar_v is None) and gols and status_raw != "agendado":
+        calc_m = 0
+        calc_v = 0
+        for g in gols:
+            lado = g.get("lado")
+            contra = g.get("tipo") == "contra"
+            if lado == "mandante":
+                if contra:
+                    calc_v += 1
+                else:
+                    calc_m += 1
+            elif lado == "visitante":
+                if contra:
+                    calc_m += 1
+                else:
+                    calc_v += 1
+        placar_m = calc_m
+        placar_v = calc_v
+
     data_iso = ev.get("date") or fallback_base["data_hora"]
     dt_brt = _parse_iso_brt(data_iso)
     data_texto = dt_brt.strftime("%d/%m/%Y - %H:%M") if dt_brt else fallback_base["data_texto"]
-
     periodo_mapa = {1: "1t", 2: "2t", 3: "prorrogacao", 4: "prorrogacao"}
+
+    vencedor_tempo_normal: Optional[str] = None
+    if placar_m is not None and placar_v is not None and placar_m != placar_v:
+        vencedor_tempo_normal = "mandante" if placar_m > placar_v else "visitante"
 
     return {
         "id": ev.get("id") or fallback_base["id"],
@@ -426,7 +455,7 @@ def _mapear_evento_espn(ev: Dict[str, Any], slug: str, fallback_base: Dict[str, 
         "status_fase": "confirmada",
         "rodada": fallback_base["rodada"],
         "permite_prorrogacao": fallback_base["permite_prorrogacao"],
-        "permite_penaltis": fallback_base["permite_penaltis"],
+        "permite_penaltis": permite_penaltis,
         "data_hora": data_iso,
         "data_texto": data_texto,
         "estadio": ((comp.get("venue") or {}).get("fullName")) or fallback_base["estadio"],
@@ -437,6 +466,7 @@ def _mapear_evento_espn(ev: Dict[str, Any], slug: str, fallback_base: Dict[str, 
         "placar_mandante": placar_m,
         "placar_visitante": placar_v,
         "placar": f"{placar_m} - {placar_v}" if (placar_m is not None and placar_v is not None) else "vs",
+        "vencedor": vencedor_tempo_normal,
         "minuto": minuto_num if minuto_num is not None else relogio,
         "periodo": periodo_mapa.get(periodo_num),
         "status": status_raw,
@@ -495,6 +525,8 @@ class SportsService:
         jogos_espn = cls._buscar_espn(slug)
         if jogos_espn:
             return jogos_espn
+        if slug in cls._cache_jogos and cls._cache_jogos[slug]:
+            return [dict(item) for item in cls._cache_jogos[slug]]
         if slug == "supercopa":
             return [dict(item) for item in JOGOS_SUPERCOPA_2027]
         if slug == "recopa":
@@ -532,23 +564,29 @@ class SportsService:
         amarelos = [_normalizar_cartao(c, "amarelo") for c in amarelos_raw if isinstance(c, dict)]
         vermelhos = [_normalizar_cartao(c, "vermelho") for c in vermelhos_raw if isinstance(c, dict)]
 
-        penaltis = _normalizar_penaltis(item.get("penaltis"))
         permite_prorrogacao = bool(item.get("permite_prorrogacao", True))
         permite_penaltis = bool(item.get("permite_penaltis", True))
+        penaltis = _normalizar_penaltis(item.get("penaltis")) if permite_penaltis else None
 
         status_raw = (item.get("status") or "agendado").strip().lower()
         encerrado_fonte = bool(item.get("encerrado")) or (status_raw in STATUS_ENCERRADOS_FONTE)
         inicio = _parse_iso_brt(item.get("data_hora"))
 
         teve_prorrogacao = bool(
-            item.get("teve_prorrogacao")
-            or status_raw in {"prorrogacao", "extra_time", "et", "aet", "encerrado_prorrogacao"}
-            or any((g.get("periodo") == "prorrogacao") for g in gols)
+            permite_prorrogacao
+            and (
+                item.get("teve_prorrogacao")
+                or status_raw in {"prorrogacao", "extra_time", "et", "aet", "encerrado_prorrogacao"}
+                or any((g.get("periodo") == "prorrogacao") for g in gols)
+            )
         )
         foi_para_penaltis = bool(
-            item.get("foi_para_penaltis")
-            or penaltis is not None
-            or status_raw in {"penaltis", "penalties", "pen", "encerrado_penaltis"}
+            permite_penaltis
+            and (
+                item.get("foi_para_penaltis")
+                or penaltis is not None
+                or status_raw in {"penaltis", "penalties", "pen", "encerrado_penaltis"}
+            )
         )
 
         em_prorrogacao = False
@@ -599,6 +637,10 @@ class SportsService:
                     status_raw=status_raw,
                 )
             )
+            if not permite_prorrogacao:
+                em_prorrogacao = False
+            if not permite_penaltis:
+                em_penaltis = False
             if item.get("tempo_jogo") and status_raw not in {"agendado", "live", "ao_vivo"}:
                 tempo_jogo = item["tempo_jogo"]
         else:
@@ -613,6 +655,12 @@ class SportsService:
         else:
             placar_texto = item.get("placar") or "vs"
 
+        vencedor = item.get("vencedor")
+        if not vencedor and placar_m is not None and placar_v is not None and placar_m != placar_v:
+            vencedor = "mandante" if placar_m > placar_v else "visitante"
+        if penaltis and penaltis.get("vencedor"):
+            vencedor = penaltis["vencedor"]
+
         item.update(
             {
                 "fonte": "espn",
@@ -622,6 +670,7 @@ class SportsService:
                 "cor_hex": cor_hex,
                 "polling_segundos": cls.POLLING_SEGUNDOS,
                 "placar": placar_texto,
+                "vencedor": vencedor,
                 "gols": gols,
                 "total_gols": len(gols),
                 "artilheiros_gols": [
