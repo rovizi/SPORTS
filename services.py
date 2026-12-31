@@ -37,6 +37,9 @@ ESCUDOS_CLUBES: Dict[str, str] = {
     "sociedade esportiva palmeiras": "https://i.postimg.cc/9QJMY5r8/593-5932129-se-palmeiras-hd-logo-png-escudo-png-palmeiras-(1).png",
     "boca juniors": "https://ssl.gstatic.com/onebox/media/sports/logos/optimized/t9-0G0M0y3x6k1l6l7h_500x500.png",
     "ca boca juniors": "https://ssl.gstatic.com/onebox/media/sports/logos/optimized/t9-0G0M0y3x6k1l6l7h_500x500.png",
+    "everton": "https://i.postimg.cc/44085LXp/Everton-De-Vina-Del-Mar.png",
+    "everton de viña del mar": "https://i.postimg.cc/44085LXp/Everton-De-Vina-Del-Mar.png",
+    "everton cd": "https://i.postimg.cc/44085LXp/Everton-De-Vina-Del-Mar.png",
 }
 
 JOGOS_SUPERCOPA_2027: List[Dict[str, Any]] = [
