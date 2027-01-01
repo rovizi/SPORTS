@@ -40,6 +40,9 @@ ESCUDOS_CLUBES: Dict[str, str] = {
     "everton": "https://i.postimg.cc/44085LXp/Everton-De-Vina-Del-Mar.png",
     "everton de viña del mar": "https://i.postimg.cc/44085LXp/Everton-De-Vina-Del-Mar.png",
     "everton cd": "https://i.postimg.cc/44085LXp/Everton-De-Vina-Del-Mar.png",
+    "melgar": "https://i.postimg.cc/tRSg49Jx/FBC-Melgar-de-Arequipa-svg.webp",
+    "fbc melgar": "https://i.postimg.cc/tRSg49Jx/FBC-Melgar-de-Arequipa-svg.webp",
+    "melgar de arequipa": "https://i.postimg.cc/tRSg49Jx/FBC-Melgar-de-Arequipa-svg.webp",
 }
 
 JOGOS_SUPERCOPA_2027: List[Dict[str, Any]] = [
